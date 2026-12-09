@@ -42,7 +42,7 @@ class WifiSyncService : Service() {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("dnevnik • Wi-Fi синхронизация")
-            .setContentText("Активна на порту ${WifiSyncServer.HTTP_PORT} • PIN: $pin")
+            .setContentText("Ожидает ПК в Wi-Fi • Код: $pin")
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(openPending)

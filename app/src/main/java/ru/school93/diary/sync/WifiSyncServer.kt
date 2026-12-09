@@ -63,7 +63,8 @@ class WifiSyncServer(private val context: Context) {
                 socket.receive(packet)
                 val msg = String(packet.data, 0, packet.length, Charsets.UTF_8).trim()
                 if (msg == "DNEVNIK_DISCOVER") {
-                    val reply = "DNEVNIK_HERE|$HTTP_PORT|${Build.MODEL}".toByteArray(Charsets.UTF_8)
+                    val lanIp = WifiSyncPrefs.getLocalWifiIpv4Addresses().firstOrNull().orEmpty()
+                    val reply = "DNEVNIK_HERE|$HTTP_PORT|${Build.MODEL}|$lanIp".toByteArray(Charsets.UTF_8)
                     val resp = DatagramPacket(reply, reply.size, packet.address, packet.port)
                     socket.send(resp)
                 }

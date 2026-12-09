@@ -1,5 +1,6 @@
 package ru.school93.diary.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,35 +24,35 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.EditCalendar
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Today
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.EditCalendar
+import androidx.compose.material.icons.outlined.PostAdd
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Today
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,13 +66,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
 import ru.school93.diary.data.HomeworkEntryEntity
 import ru.school93.diary.data.ScheduleSeed
 import ru.school93.diary.notifications.ScheduleMessageParser
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -112,52 +113,74 @@ fun MainScreen(
         val datePart = state.selectedDate.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale("ru")))
         "$dayName, $datePart"
     }
+    val today = remember { LocalDate.now() }
+    val nowTime = remember(state.selectedDate) { LocalTime.now() }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 title = {
                     Column {
                         Text(
-                            text = "dnevnik • 9а",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = "dnevnik",
+                            style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = weekRangeText,
+                            text = "9а • $weekRangeText",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
                 actions = {
-                    if (state.weekOffset != 0L) {
-                        TextButton(onClick = onJumpToCurrentWeek) {
-                            Icon(Icons.Default.Today, contentDescription = null, modifier = Modifier.size(18.dp))
+                    // Compact "+ ДЗ" pill right beside Schedule Editor and Settings
+                    Surface(
+                        onClick = onClickNextLessonHomework,
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.PostAdd,
+                                contentDescription = "ДЗ на следующий урок",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
                             Spacer(Modifier.width(4.dp))
-                            Text("Сегодня")
+                            Text(
+                                text = "ДЗ",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                         }
                     }
-                    IconButton(onClick = onOpenNotificationSettings) {
-                        Icon(
-                            Icons.Default.Notifications,
-                            contentDescription = "Настройки, Wi-Fi и обновления"
-                        )
-                    }
+
                     IconButton(onClick = onOpenScheduleEditor) {
                         Icon(
-                            Icons.Default.EditCalendar,
+                            Icons.Outlined.EditCalendar,
                             contentDescription = "Редактировать расписание"
                         )
                     }
+                    IconButton(onClick = onOpenNotificationSettings) {
+                        Icon(
+                            Icons.Outlined.Settings,
+                            contentDescription = "Настройки"
+                        )
+                    }
                 }
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onClickNextLessonHomework,
-                icon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                text = { Text("ДЗ на след. урок") }
             )
         }
     ) { innerPadding ->
@@ -174,19 +197,53 @@ fun MainScreen(
                 onSelectDay = onSelectDay
             )
 
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item(key = "day_header") {
-                    Text(
-                        text = selectedDayHeader,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(bottom = 2.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp)
+                    ) {
+                        Text(
+                            text = selectedDayHeader,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (state.weekOffset != 0L) {
+                            Surface(
+                                onClick = onJumpToCurrentWeek,
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Today,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "Сегодня",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if (state.dayOverrideMeta?.isIncomplete == true) {
@@ -202,18 +259,21 @@ fun MainScreen(
                     item(key = "override_banner") {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
                             ) {
                                 Text(
-                                    text = "Расписание обновлено из уведомления",
+                                    text = "Изменённое расписание",
                                     style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Medium,
                                     modifier = Modifier.weight(1f)
                                 )
                                 TextButton(onClick = { showPasteScheduleDialog = true }) {
@@ -223,7 +283,7 @@ fun MainScreen(
                                     Text("+ Урок")
                                 }
                                 TextButton(onClick = onResetDayOverride) {
-                                    Text("Сбросить")
+                                    Text("Сброс")
                                 }
                             }
                         }
@@ -233,8 +293,9 @@ fun MainScreen(
                 if (state.effectiveLessons.isEmpty() && state.customLessons.isEmpty()) {
                     item(key = "empty_day") {
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
@@ -251,8 +312,10 @@ fun MainScreen(
                     items = state.effectiveLessons,
                     key = { it.key }
                 ) { item ->
+                    val isCurrent = state.selectedDate == today && isLessonActiveNow(item, nowTime)
                     ScheduledLessonCard(
                         item = item,
+                        isCurrentLesson = isCurrent,
                         onClick = { onClickScheduledLesson(item) },
                         onToggleDone = { entry -> onToggleDone(entry) },
                         onPreviewPhoto = onPreviewPhoto
@@ -262,7 +325,7 @@ fun MainScreen(
                 if (state.customLessons.isNotEmpty()) {
                     item(key = "custom_header") {
                         Text(
-                            text = "Дополнительные / другие записи",
+                            text = "Дополнительные записи",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 6.dp)
@@ -284,21 +347,26 @@ fun MainScreen(
 
                 item(key = "add_button") {
                     Spacer(Modifier.height(4.dp))
-                    FilledTonalButton(
+                    OutlinedButton(
                         onClick = onClickAddCustomLesson,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .height(48.dp)
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Добавить урок")
+                        Icon(
+                            Icons.Outlined.Add,
+                            contentDescription = "Добавить урок",
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Добавить урок (изменённое расписание)",
-                            style = MaterialTheme.typography.titleSmall
+                            text = "Добавить урок на этот день",
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
-                    Spacer(Modifier.height(84.dp))
+                    Spacer(Modifier.height(20.dp))
                 }
             }
         }
@@ -330,6 +398,12 @@ fun MainScreen(
     }
 }
 
+private fun isLessonActiveNow(item: EffectiveLessonUi, now: LocalTime): Boolean {
+    val start = runCatching { LocalTime.parse(item.startTime) }.getOrNull() ?: return false
+    val end = runCatching { LocalTime.parse(item.endTime) }.getOrNull() ?: return false
+    return !now.isBefore(start) && now.isBefore(end)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IncompleteScheduleBanner(
@@ -338,29 +412,27 @@ private fun IncompleteScheduleBanner(
     onMarkComplete: () -> Unit,
     onReset: () -> Unit
 ) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
-        ),
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    Icons.Default.Warning,
+                    Icons.Outlined.WarningAmber,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = "Уведомление SelfMax обрезалось",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onErrorContainer
                 )
             }
@@ -553,51 +625,52 @@ private fun WeekStripBar(
     onNextWeek: () -> Unit,
     onSelectDay: (Int) -> Unit
 ) {
-    Surface(
-        tonalElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 4.dp, vertical = 8.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 8.dp)
+        IconButton(
+            onClick = onPreviousWeek,
+            modifier = Modifier.size(40.dp)
         ) {
-            IconButton(
-                onClick = onPreviousWeek,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                    contentDescription = "Предыдущая неделя"
-                )
-            }
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                contentDescription = "Предыдущая неделя"
+            )
+        }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                days.forEach { day ->
-                    val selected = day.dayOfWeek == selectedDayOfWeek
-                    val containerColor = when {
-                        selected -> MaterialTheme.colorScheme.primary
-                        day.isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                        else -> MaterialTheme.colorScheme.surface
-                    }
-                    val contentColor = when {
-                        selected -> MaterialTheme.colorScheme.onPrimary
-                        day.isToday -> MaterialTheme.colorScheme.onPrimaryContainer
-                        else -> MaterialTheme.colorScheme.onSurface
-                    }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            days.forEach { day ->
+                val selected = day.dayOfWeek == selectedDayOfWeek
+                val containerColor = when {
+                    selected -> MaterialTheme.colorScheme.primary
+                    day.isToday -> MaterialTheme.colorScheme.primaryContainer
+                    else -> MaterialTheme.colorScheme.surface
+                }
+                val contentColor = when {
+                    selected -> MaterialTheme.colorScheme.onPrimary
+                    day.isToday -> MaterialTheme.colorScheme.onPrimaryContainer
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+                val border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
 
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = containerColor,
+                    border = border,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onSelectDay(day.dayOfWeek) }
+                ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(containerColor)
-                            .clickable { onSelectDay(day.dayOfWeek) }
-                            .padding(vertical = 8.dp)
+                        modifier = Modifier.padding(vertical = 8.dp)
                     ) {
                         Text(
                             text = shortDayNames.getOrElse(day.dayOfWeek - 1) { "" },
@@ -628,16 +701,16 @@ private fun WeekStripBar(
                     }
                 }
             }
+        }
 
-            IconButton(
-                onClick = onNextWeek,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "Следующая неделя"
-                )
-            }
+        IconButton(
+            onClick = onNextWeek,
+            modifier = Modifier.size(40.dp)
+        ) {
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = "Следующая неделя"
+            )
         }
     }
 }
@@ -645,6 +718,7 @@ private fun WeekStripBar(
 @Composable
 private fun ScheduledLessonCard(
     item: EffectiveLessonUi,
+    isCurrentLesson: Boolean,
     onClick: () -> Unit,
     onToggleDone: (HomeworkEntryEntity) -> Unit,
     onPreviewPhoto: (String) -> Unit
@@ -652,16 +726,21 @@ private fun ScheduledLessonCard(
     val hw = item.homework
     val hasContent = hw != null && (hw.text.isNotBlank() || hw.photoPaths().isNotEmpty())
     val containerColor = when {
-        hw?.isDone == true -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
-        hasContent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+        hw?.isDone == true -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
+        isCurrentLesson -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
         else -> MaterialTheme.colorScheme.surface
     }
+    val borderColor = when {
+        isCurrentLesson -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+        hasContent && hw?.isDone == false -> MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
 
-    Card(
+    Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -676,32 +755,55 @@ private fun ScheduledLessonCard(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(
-                            if (item.isOverride) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.secondaryContainer
+                            if (isCurrentLesson || item.isOverride) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            }
                         )
                 ) {
                     Text(
                         text = item.lessonNumber.toString(),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = if (item.isOverride) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSecondaryContainer
+                        color = if (isCurrentLesson || item.isOverride) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     )
                 }
 
                 Spacer(Modifier.width(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.subjectName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = item.subjectName,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (isCurrentLesson) {
+                            Spacer(Modifier.width(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.primary
+                            ) {
+                                Text(
+                                    text = "Сейчас",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = "${item.startTime} – ${item.endTime}  •  ${ScheduleSeed.formatRoom(item.room)}",
                         style = MaterialTheme.typography.bodySmall,
@@ -719,16 +821,11 @@ private fun ScheduledLessonCard(
             }
 
             if (hasContent) {
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
                 HomeworkContentBlock(
                     entry = hw!!,
                     onPreviewPhoto = onPreviewPhoto
-                )
-            } else {
-                Text(
-                    text = "Нажмите, чтобы записать ДЗ",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.padding(start = 42.dp, top = 6.dp)
                 )
             }
         }
@@ -743,16 +840,16 @@ private fun CustomLessonCard(
     onPreviewPhoto: (String) -> Unit
 ) {
     val containerColor = if (entry.isDone) {
-        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
+        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
     } else {
-        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+        MaterialTheme.colorScheme.surface
     }
 
-    Card(
+    Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -764,16 +861,18 @@ private fun CustomLessonCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primary
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
                 ) {
                     Text(
                         text = "+",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
 
@@ -782,11 +881,10 @@ private fun CustomLessonCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = entry.subjectName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        style = MaterialTheme.typography.titleMedium
                     )
                     Text(
-                        text = "Доп. запись",
+                        text = "Дополнительно",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -798,6 +896,8 @@ private fun CustomLessonCard(
                 )
             }
 
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
             HomeworkContentBlock(
                 entry = entry,
                 onPreviewPhoto = onPreviewPhoto
@@ -815,7 +915,7 @@ private fun HomeworkContentBlock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 42.dp, top = 8.dp),
+            .padding(start = 40.dp, top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (entry.text.isNotBlank()) {
@@ -854,10 +954,10 @@ private fun formatWeekRange(monday: LocalDate): String {
     val ru = Locale("ru")
     val sameMonth = monday.month == saturday.month
     return if (sameMonth) {
-        val month = saturday.format(DateTimeFormatter.ofPattern("MMMM", ru))
-        "${monday.dayOfMonth} – ${saturday.dayOfMonth} $month ${saturday.year}"
+        val month = saturday.format(DateTimeFormatter.ofPattern("MMM", ru))
+        "${monday.dayOfMonth}–${saturday.dayOfMonth} $month ${saturday.year}"
     } else {
         val fmt = DateTimeFormatter.ofPattern("d MMM", ru)
-        "${monday.format(fmt)} – ${saturday.format(fmt)} ${saturday.year}"
+        "${monday.format(fmt)} – ${saturday.format(fmt)}"
     }
 }

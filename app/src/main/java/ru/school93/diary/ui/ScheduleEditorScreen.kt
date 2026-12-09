@@ -1,5 +1,6 @@
 package ru.school93.diary.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,13 +14,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -27,11 +27,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,18 +68,24 @@ fun ScheduleEditorScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 title = { Text("Основное расписание") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Назад")
                     }
                 }
             )
         },
         floatingActionButton = {
             FloatingActionButton(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 onClick = {
                     val nextNum = (daySlots.maxOfOrNull { it.lessonNumber } ?: 0) + 1
                     val (start, end) = ScheduleSeed.defaultTimeFor(nextNum, selectedDay)
@@ -92,7 +100,7 @@ fun ScheduleEditorScreen(
                     )
                 }
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Добавить урок")
+                Icon(Icons.Outlined.Add, contentDescription = "Добавить урок")
             }
         }
     ) { innerPadding ->
@@ -117,9 +125,11 @@ fun ScheduleEditorScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(daySlots, key = { it.id }) { slot ->
-                    Card(
+                    Surface(
                         onClick = { editingSlot = slot },
                         shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -132,13 +142,13 @@ fun ScheduleEditorScreen(
                                 text = "${slot.lessonNumber}.",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.width(28.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = slot.subjectName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
+                                    style = MaterialTheme.typography.titleMedium
                                 )
                                 Text(
                                     text = "${slot.startTime} – ${slot.endTime}  •  ${ScheduleSeed.formatRoom(slot.room)}",
@@ -147,11 +157,11 @@ fun ScheduleEditorScreen(
                                 )
                             }
                             IconButton(onClick = { editingSlot = slot }) {
-                                Icon(Icons.Default.Edit, contentDescription = "Изменить")
+                                Icon(Icons.Outlined.Edit, contentDescription = "Изменить")
                             }
                             IconButton(onClick = { onDeleteSlot(slot) }) {
                                 Icon(
-                                    Icons.Default.Delete,
+                                    Icons.Outlined.Delete,
                                     contentDescription = "Удалить",
                                     tint = MaterialTheme.colorScheme.error
                                 )

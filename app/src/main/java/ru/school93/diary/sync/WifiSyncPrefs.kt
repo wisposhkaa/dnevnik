@@ -1,6 +1,8 @@
 package ru.school93.diary.sync
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import kotlin.random.Random
@@ -9,6 +11,10 @@ object WifiSyncPrefs {
     private const val PREFS = "dnevnik_wifi_sync"
     private const val KEY_ENABLED = "sync_enabled"
     private const val KEY_PIN = "sync_pin"
+
+    private val excludedInterfacePrefixes = listOf(
+        "tun", "tap", "ppp", "wg", "vpn", "rmnet", "ccmni", "lo", "dummy", "veth", "docker", "tailscale", "utun"
+    )
 
     fun isSyncEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -37,22 +43,36 @@ object WifiSyncPrefs {
         return pin
     }
 
-    fun getLocalIpv4Addresses(): List<String> {
+    fun isWifiConnected(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        return cm.allNetworks.any { network ->
+            val caps = cm.getNetworkCapabilities(network) ?: return@any false
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+        }
+    }
+
+    fun getLocalWifiIpv4Addresses(): List<String> {
         val result = mutableListOf<String>()
         runCatching {
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching
             for (iface in interfaces) {
-                if (!iface.isUp || iface.isLoopback) continue
+                if (!iface.isUp || iface.isLoopback || iface.isVirtual) continue
+                val name = iface.name.lowercase()
+                if (excludedInterfacePrefixes.any { name.startsWith(it) }) continue
                 for (addr in iface.inetAddresses) {
-                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                    if (addr is Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress) {
                         val host = addr.hostAddress ?: continue
                         if (!host.startsWith("169.254.")) {
-                            result += host
+                            if (name.startsWith("wlan") || name.startsWith("ap")) {
+                                result.add(0, host)
+                            } else {
+                                result.add(host)
+                            }
                         }
                     }
                 }
             }
         }
-        return result
+        return result.distinct()
     }
 }

@@ -5,7 +5,7 @@
     android:layout_height="wrap_content"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingVertical="6dp">
+    android:paddingVertical="7dp">
 
     <LinearLayout
         android:id="@+id/row_hw_text_area"
@@ -27,7 +27,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="Алгебра"
-                android:textColor="#F4F5F7"
+                android:textColor="#F3F4F6"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -37,7 +37,7 @@
                 android:layout_height="wrap_content"
                 android:paddingStart="6dp"
                 android:text="Завтра"
-                android:textColor="#4F8BFF"
+                android:textColor="#2DD4BF"
                 android:textSize="11sp" />
         </LinearLayout>
 
@@ -48,19 +48,19 @@
             android:ellipsize="end"
             android:maxLines="2"
             android:paddingTop="2dp"
-            android:textColor="#B8C0CC"
+            android:textColor="#D1D5DB"
             android:textSize="11sp" />
     </LinearLayout>
 
     <TextView
         android:id="@+id/row_hw_done_btn"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
         android:layout_marginStart="8dp"
         android:background="@drawable/widget_pill_dark"
         android:gravity="center"
-        android:text="✓"
-        android:textColor="#22C55E"
-        android:textSize="14sp"
+        android:text="OK"
+        android:textColor="#4ADE80"
+        android:textSize="11sp"
         android:textStyle="bold" />
 </LinearLayout>

@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,14 +25,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,10 +40,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -64,7 +66,6 @@ import ru.school93.diary.BuildConfig
 import ru.school93.diary.notifications.NotificationFeedbackHelper
 import ru.school93.diary.notifications.NotificationSettingsPrefs
 import ru.school93.diary.sync.WifiSyncPrefs
-import ru.school93.diary.sync.WifiSyncServer
 import ru.school93.diary.sync.WifiSyncService
 import ru.school93.diary.updates.AvailableUpdate
 import ru.school93.diary.updates.GitHubUpdater
@@ -105,8 +106,8 @@ fun NotificationSettingsScreen(
     var syncPin by remember {
         mutableStateOf(WifiSyncPrefs.getOrCreatePin(context))
     }
-    var localIps by remember {
-        mutableStateOf(WifiSyncPrefs.getLocalIpv4Addresses())
+    var hasWifi by remember {
+        mutableStateOf(WifiSyncPrefs.isWifiConnected(context))
     }
     var repoText by remember {
         mutableStateOf(GitHubUpdater.getConfiguredRepo(context))
@@ -128,7 +129,7 @@ fun NotificationSettingsScreen(
                 listenerEnabled = NotificationSettingsPrefs.isNotificationListenerEnabled(context)
                 postGranted = NotificationFeedbackHelper.hasPostNotificationPermission(context)
                 lastStatus = NotificationSettingsPrefs.getLastStatus(context)
-                localIps = WifiSyncPrefs.getLocalIpv4Addresses()
+                hasWifi = WifiSyncPrefs.isWifiConnected(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -136,12 +137,16 @@ fun NotificationSettingsScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Настройки и синхронизация") },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
+                title = { Text("Настройки") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Назад")
                     }
                 }
             )
@@ -156,14 +161,17 @@ fun NotificationSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 1. Notification listener permission
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (listenerEnabled) {
-                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
-                    } else {
-                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
-                    }
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (listenerEnabled) {
+                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
+                } else {
+                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                },
+                border = BorderStroke(
+                    1.dp,
+                    if (listenerEnabled) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)
+                    else MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -173,19 +181,19 @@ fun NotificationSettingsScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = if (listenerEnabled) Icons.Default.CheckCircle else Icons.Default.Warning,
+                            imageVector = if (listenerEnabled) Icons.Outlined.CheckCircle else Icons.Outlined.WarningAmber,
                             contentDescription = null,
-                            tint = if (listenerEnabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
+                            tint = if (listenerEnabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = if (listenerEnabled) "Доступ к уведомлениям включён" else "Нужен доступ к уведомлениям",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
+                            style = MaterialTheme.typography.titleMedium
                         )
                     }
                     Text(
-                        text = "Позволяет читать пуши из SelfMax и автоматически обновлять расписание. На Android 13+, если переключатель серый: Настройки → Приложения → Дневник 9а → ⋮ → Разрешить ограниченные настройки.",
+                        text = "Позволяет читать пуши из SelfMax и автоматически обновлять расписание. На Android 13+, если переключатель серый: Настройки → Приложения → dnevnik → ⋮ → Разрешить ограниченные настройки.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -201,233 +209,198 @@ fun NotificationSettingsScreen(
 
             // 2. POST_NOTIFICATIONS permission
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = if (postGranted) "Пуши дневника разрешены" else "Разрешение на уведомления",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Нужно, чтобы приложение предупреждало об обновлении расписания, переносе ДЗ и обрезанных сообщениях.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (!postGranted) {
-                            Button(
-                                onClick = {
-                                    postPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                            ) {
-                                Text("Разрешить уведомления")
+                SettingsCard {
+                    Text(
+                        text = if (postGranted) "Пуши дневника разрешены" else "Разрешение на уведомления",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = "Нужно для предупреждений об обновлении расписания, переносе ДЗ и обрезанных сообщениях.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!postGranted) {
+                        Button(
+                            onClick = {
+                                postPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             }
+                        ) {
+                            Text("Разрешить уведомления")
                         }
                     }
                 }
             }
 
             // 3. Monitored app selector
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+            SettingsCard {
+                Text(
+                    text = "Отслеживаемое приложение (SelfMax)",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                if (selectedPkg != null) {
                     Text(
-                        text = "Отслеживаемое приложение",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        text = selectedLabel ?: selectedPkg!!,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium
                     )
-                    if (selectedPkg != null) {
-                        Text(
-                            text = selectedLabel ?: selectedPkg!!,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = selectedPkg!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        Text(
-                            text = "Приложение не выбрано",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = selectedPkg!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Text(
+                        text = "Приложение не выбрано",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { showAppPicker = true }) {
-                            Text(if (selectedPkg == null) "Выбрать приложение" else "Изменить")
-                        }
-                        if (selectedPkg != null) {
-                            OutlinedButton(
-                                onClick = {
-                                    NotificationSettingsPrefs.setMonitoredApp(context, null, null)
-                                    selectedPkg = null
-                                    selectedLabel = null
-                                }
-                            ) {
-                                Text("Отключить")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { showAppPicker = true }) {
+                        Text(if (selectedPkg == null) "Выбрать приложение" else "Изменить")
+                    }
+                    if (selectedPkg != null) {
+                        OutlinedButton(
+                            onClick = {
+                                NotificationSettingsPrefs.setMonitoredApp(context, null, null)
+                                selectedPkg = null
+                                selectedLabel = null
                             }
+                        ) {
+                            Text("Отключить")
                         }
                     }
                 }
             }
 
             // 4. Last status
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "Последнее распознанное уведомление",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = lastStatus ?: "Пока не получено ни одного расписания",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            SettingsCard {
+                Text(
+                    text = "Последнее распознанное уведомление",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = lastStatus ?: "Пока не получено ни одного расписания",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
-            // 5. Wi-Fi Sync with PC widget
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            // 5. Wi-Fi Sync with PC widget (Zero-IP, PIN only)
+            SettingsCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Синхронизация с ПК по Wi-Fi",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = if (hasWifi) "Wi-Fi подключён • поиск ПК без IP" else "Подключи Wi-Fi для синхронизации",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (hasWifi) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = wifiEnabled,
+                        onCheckedChange = { enabled ->
+                            wifiEnabled = enabled
+                            WifiSyncPrefs.setSyncEnabled(context, enabled)
+                            if (enabled) {
+                                WifiSyncService.start(context)
+                                hasWifi = WifiSyncPrefs.isWifiConnected(context)
+                            } else {
+                                WifiSyncService.stop(context)
+                            }
+                        }
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Синхронизация с ПК по Wi-Fi",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Для виджета на рабочем столе Windows",
-                                style = MaterialTheme.typography.bodySmall,
+                                text = "Код подключения",
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            Text(
+                                text = syncPin,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
-                        Switch(
-                            checked = wifiEnabled,
-                            onCheckedChange = { enabled ->
-                                wifiEnabled = enabled
-                                WifiSyncPrefs.setSyncEnabled(context, enabled)
-                                if (enabled) {
-                                    WifiSyncService.start(context)
-                                    localIps = WifiSyncPrefs.getLocalIpv4Addresses()
-                                } else {
-                                    WifiSyncService.stop(context)
-                                }
-                            }
-                        )
-                    }
-
-                    val ipLabel = if (localIps.isEmpty()) "Wi-Fi не подключён" else localIps.joinToString(", ") { "$it:${WifiSyncServer.HTTP_PORT}" }
-                    Text(
-                        text = "Адрес: $ipLabel",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "PIN-код: $syncPin",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
                         TextButton(
                             onClick = {
                                 syncPin = WifiSyncPrefs.regeneratePin(context)
                                 if (wifiEnabled) WifiSyncService.start(context)
                             }
                         ) {
-                            Text("Сменить PIN")
+                            Text("Новый код")
                         }
                     }
                 }
+
+                Text(
+                    text = "На ПК введи только этот 4-значный код. Если включён VPN, включи в нём «Пропускать локальную сеть / Bypass LAN».",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             // 6. GitHub updates
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Обновления через GitHub (v${BuildConfig.VERSION_NAME})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    OutlinedTextField(
-                        value = repoText,
-                        onValueChange = {
-                            repoText = it
-                            GitHubUpdater.setConfiguredRepo(context, it)
-                        },
-                        label = { Text("Репозиторий (owner/repo)") },
-                        placeholder = { Text("username/dnevnik") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            enabled = !checkingUpdate && repoText.contains('/'),
-                            onClick = {
-                                checkingUpdate = true
-                                updateCheckMessage = null
-                                scope.launch {
-                                    val found = GitHubUpdater.checkForUpdate(context)
-                                    checkingUpdate = false
-                                    if (found != null) {
-                                        availableUpdate = found
-                                    } else {
-                                        updateCheckMessage = "Установлена актуальная версия"
-                                    }
-                                }
+            SettingsCard {
+                Text(
+                    text = "Обновления (v${BuildConfig.VERSION_NAME})",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                OutlinedTextField(
+                    value = repoText,
+                    onValueChange = {
+                        repoText = it
+                        GitHubUpdater.setConfiguredRepo(context, it)
+                    },
+                    label = { Text("GitHub репозиторий") },
+                    placeholder = { Text("wisposhkaa/dnevnik") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    enabled = !checkingUpdate && repoText.contains('/'),
+                    onClick = {
+                        checkingUpdate = true
+                        updateCheckMessage = null
+                        scope.launch {
+                            val found = GitHubUpdater.checkForUpdate(context)
+                            checkingUpdate = false
+                            if (found != null) {
+                                availableUpdate = found
+                            } else {
+                                updateCheckMessage = "Установлена актуальная версия"
                             }
-                        ) {
-                            Text(if (checkingUpdate) "Проверка..." else "Проверить обновления")
                         }
                     }
-                    updateCheckMessage?.let { msg ->
-                        Text(
-                            text = msg,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                ) {
+                    Text(if (checkingUpdate) "Проверка..." else "Проверить обновления")
+                }
+                updateCheckMessage?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -450,6 +423,25 @@ fun NotificationSettingsScreen(
                 showAppPicker = false
             }
         )
+    }
+}
+
+@Composable
+private fun SettingsCard(
+    content: @Composable () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            content()
+        }
     }
 }
 
@@ -510,7 +502,7 @@ private fun AppPickerDialog(
                     trailingIcon = {
                         if (search.isNotEmpty()) {
                             IconButton(onClick = { search = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Очистить")
+                                Icon(Icons.Outlined.Close, contentDescription = "Очистить")
                             }
                         }
                     },

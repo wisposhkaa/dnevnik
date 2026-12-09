@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -18,6 +17,8 @@ public partial class MainWindow : Window
     private DateOnly _selectedDate;
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ToolStripMenuItem? _autoStartMenuItem;
+    private bool _userHidWidget;
+    private bool _syncInProgress;
 
     public MainWindow()
     {
@@ -37,21 +38,21 @@ public partial class MainWindow : Window
         SetupTrayIcon();
         RenderSelectedDay();
 
-        _syncTimer.Interval = TimeSpan.FromSeconds(20);
+        _syncTimer.Interval = TimeSpan.FromSeconds(15);
         _syncTimer.Tick += async (_, _) => await SyncAsync();
         _syncTimer.Start();
 
-        _desktopKeepTimer.Interval = TimeSpan.FromSeconds(2);
+        _desktopKeepTimer.Interval = TimeSpan.FromMilliseconds(500);
         _desktopKeepTimer.Tick += (_, _) =>
         {
-            if (IsVisible) DesktopInterop.SendToBottom(this);
+            DesktopInterop.EnsureVisibleOnDesktop(this, _userHidWidget);
         };
         _desktopKeepTimer.Start();
     }
 
     private void MainWindow_SourceInitialized(object? sender, EventArgs e)
     {
-        DesktopInterop.AttachToDesktopLayer(this);
+        DesktopInterop.AttachToDesktopLayer(this, () => !_userHidWidget);
         if (_config.Left >= 0)
         {
             Left = _config.Left;
@@ -68,7 +69,7 @@ public partial class MainWindow : Window
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         await SyncAsync();
-        if (string.IsNullOrWhiteSpace(_config.PhoneIp) || string.IsNullOrWhiteSpace(_config.Pin))
+        if (string.IsNullOrWhiteSpace(_config.Pin))
         {
             OpenConnectionDialog();
         }
@@ -94,7 +95,7 @@ public partial class MainWindow : Window
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Показать / скрыть виджет", null, (_, _) => ToggleVisibility());
         menu.Items.Add("Синхронизировать сейчас", null, async (_, _) => await SyncAsync());
-        menu.Items.Add("Подключение (IP / PIN)...", null, (_, _) => Dispatcher.Invoke(OpenConnectionDialog));
+        menu.Items.Add("Код подключения...", null, (_, _) => Dispatcher.Invoke(OpenConnectionDialog));
 
         _autoStartMenuItem = new Forms.ToolStripMenuItem("Автозапуск с Windows")
         {
@@ -127,76 +128,109 @@ public partial class MainWindow : Window
     {
         Dispatcher.Invoke(() =>
         {
-            if (IsVisible)
+            if (IsVisible && !_userHidWidget)
             {
+                _userHidWidget = true;
                 Hide();
             }
             else
             {
+                _userHidWidget = false;
                 Show();
-                DesktopInterop.SendToBottom(this);
+                DesktopInterop.EnsureVisibleOnDesktop(this, false);
             }
         });
     }
 
+    private async Task<bool> EnsurePhoneDiscoveredAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_config.Pin))
+        {
+            SetStatus(false, "нужен код");
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_config.LastKnownIp))
+        {
+            return true;
+        }
+
+        SetStatus(false, "поиск...");
+        var found = await _syncClient.DiscoverPhoneAsync();
+        if (found != null)
+        {
+            _config.LastKnownIp = found.Value.ip;
+            _config.Port = found.Value.port;
+            LocalStorage.SaveConfig(_config);
+            return true;
+        }
+        return false;
+    }
+
     private async Task SyncAsync()
     {
+        if (_syncInProgress) return;
+        _syncInProgress = true;
         try
         {
-            if (string.IsNullOrWhiteSpace(_config.PhoneIp))
+            if (!await EnsurePhoneDiscoveredAsync())
             {
-                var found = await _syncClient.DiscoverPhoneAsync();
-                if (found != null)
-                {
-                    _config.PhoneIp = found.Value.ip;
-                    _config.Port = found.Value.port;
-                    LocalStorage.SaveConfig(_config);
-                }
-            }
-
-            if (string.IsNullOrWhiteSpace(_config.PhoneIp) || string.IsNullOrWhiteSpace(_config.Pin))
-            {
-                SetStatus(false, "нужен PIN");
+                SetStatus(false, string.IsNullOrWhiteSpace(_config.Pin) ? "нужен код" : "телефон не найден");
                 return;
             }
 
             var from = _selectedDate.AddDays(-7);
             var to = _selectedDate.AddDays(21);
-            var state = await _syncClient.FetchStateAsync(_config.PhoneIp, _config.Port, _config.Pin, from, to);
-            if (state != null)
+            try
             {
-                _state = state;
-                LocalStorage.SaveCachedState(state);
-                SetStatus(true, "Wi-Fi");
-                RenderSelectedDay();
+                var state = await _syncClient.FetchStateAsync(_config.LastKnownIp!, _config.Port, _config.Pin, from, to);
+                if (state != null)
+                {
+                    _state = state;
+                    LocalStorage.SaveCachedState(state);
+                    SetStatus(true, "Wi-Fi");
+                    RenderSelectedDay();
+                }
+            }
+            catch (UnauthorizedAccessException)
+            {
+                SetStatus(false, "неверный код");
+            }
+            catch
+            {
+                // IP likely changed (VPN/DHCP) — drop cached IP and re-discover automatically
+                _config.LastKnownIp = null;
+                var found = await _syncClient.DiscoverPhoneAsync();
+                if (found != null)
+                {
+                    _config.LastKnownIp = found.Value.ip;
+                    _config.Port = found.Value.port;
+                    LocalStorage.SaveConfig(_config);
+                    var state = await _syncClient.FetchStateAsync(_config.LastKnownIp, _config.Port, _config.Pin, from, to);
+                    if (state != null)
+                    {
+                        _state = state;
+                        LocalStorage.SaveCachedState(state);
+                        SetStatus(true, "Wi-Fi");
+                        RenderSelectedDay();
+                        return;
+                    }
+                }
+                SetStatus(false, "офлайн");
             }
         }
-        catch (UnauthorizedAccessException)
+        finally
         {
-            SetStatus(false, "неверный PIN");
-        }
-        catch
-        {
-            // Retry UDP discovery next cycle in case phone IP changed
-            var found = await _syncClient.DiscoverPhoneAsync();
-            if (found != null && found.Value.ip != _config.PhoneIp)
-            {
-                _config.PhoneIp = found.Value.ip;
-                _config.Port = found.Value.port;
-                LocalStorage.SaveConfig(_config);
-                await SyncAsync();
-                return;
-            }
-            SetStatus(false, "офлайн");
+            _syncInProgress = false;
         }
     }
 
     private void SetStatus(bool online, string label)
     {
         StatusDot.Fill = new SolidColorBrush(online
-            ? System.Windows.Media.Color.FromRgb(34, 197, 94)
-            : System.Windows.Media.Color.FromRgb(107, 114, 128));
-        StatusLabel.Text = $" • {label}";
+            ? System.Windows.Media.Color.FromRgb(45, 212, 191)
+            : System.Windows.Media.Color.FromRgb(156, 163, 175));
+        StatusLabel.Text = $"  •  {label}";
     }
 
     private void RenderSelectedDay()
@@ -213,6 +247,8 @@ public partial class MainWindow : Window
             return;
         }
 
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var nowTime = TimeOnly.FromDateTime(DateTime.Now);
         var dateStr = _selectedDate.ToString("yyyy-MM-dd");
         var dow = _selectedDate.DayOfWeek == DayOfWeek.Sunday ? 1 : (int)_selectedDate.DayOfWeek;
         var dayMeta = _state.OverrideMeta.FirstOrDefault(m => m.Date == dateStr);
@@ -228,7 +264,7 @@ public partial class MainWindow : Window
             foreach (var ov in dayOverrides)
             {
                 var hw = PopMatchingHw(remainingHw, null, ov.SubjectName);
-                rows.Add(BuildRow($"{ov.LessonNumber}.", ov.SubjectName, ov.StartTime, ov.EndTime, ov.Room, hw, null, dateStr));
+                rows.Add(BuildRow($"{ov.LessonNumber}.", ov.SubjectName, ov.StartTime, ov.EndTime, ov.Room, hw, null, dateStr, _selectedDate == today, nowTime));
             }
         }
         else
@@ -237,7 +273,7 @@ public partial class MainWindow : Window
             foreach (var s in baseSlots)
             {
                 var hw = PopMatchingHw(remainingHw, s.Id, s.SubjectName);
-                rows.Add(BuildRow($"{s.LessonNumber}.", s.SubjectName, s.StartTime, s.EndTime, s.Room, hw, s.Id, dateStr));
+                rows.Add(BuildRow($"{s.LessonNumber}.", s.SubjectName, s.StartTime, s.EndTime, s.Room, hw, s.Id, dateStr, _selectedDate == today, nowTime));
             }
         }
 
@@ -269,11 +305,18 @@ public partial class MainWindow : Window
         string room,
         HomeworkDto? hw,
         long? slotId,
-        string dateStr)
+        string dateStr,
+        bool isToday,
+        TimeOnly nowTime)
     {
         var roomText = string.IsNullOrWhiteSpace(room) || room == "—" ? "каб. —" :
             (char.IsDigit(room.Trim()[0]) ? $"каб. {room}" : room);
         var hasHw = hw != null && (!string.IsNullOrWhiteSpace(hw.Text) || hw.Photos.Count > 0);
+        var isCurrent = false;
+        if (isToday && TimeOnly.TryParse(start, out var sTime) && TimeOnly.TryParse(end, out var eTime))
+        {
+            isCurrent = nowTime >= sTime && nowTime < eTime;
+        }
         return new LessonRowView
         {
             NumberLabel = numLabel,
@@ -282,6 +325,7 @@ public partial class MainWindow : Window
             HomeworkText = hw != null ? FormatHwText(hw) : "",
             HasHomework = hasHw,
             IsDone = hw?.IsDone == true,
+            IsCurrentLesson = isCurrent,
             HomeworkId = hw?.Id,
             ScheduleSlotId = slotId,
             DateStr = dateStr
@@ -357,11 +401,11 @@ public partial class MainWindow : Window
         e.Handled = true;
         if (sender is System.Windows.Controls.CheckBox cb && cb.DataContext is LessonRowView row && row.HomeworkId != null)
         {
-            if (string.IsNullOrWhiteSpace(_config.PhoneIp) || string.IsNullOrWhiteSpace(_config.Pin)) return;
+            if (!await EnsurePhoneDiscoveredAsync()) return;
             try
             {
                 var newDone = cb.IsChecked == true;
-                await _syncClient.ToggleDoneAsync(_config.PhoneIp, _config.Port, _config.Pin, row.HomeworkId.Value, newDone);
+                await _syncClient.ToggleDoneAsync(_config.LastKnownIp!, _config.Port, _config.Pin, row.HomeworkId.Value, newDone);
                 await SyncAsync();
             }
             catch { }
@@ -372,61 +416,69 @@ public partial class MainWindow : Window
     {
         if (sender is FrameworkElement fe && fe.DataContext is LessonRowView row)
         {
-            if (string.IsNullOrWhiteSpace(_config.PhoneIp) || string.IsNullOrWhiteSpace(_config.Pin))
+            if (string.IsNullOrWhiteSpace(_config.Pin))
             {
                 OpenConnectionDialog();
                 return;
             }
             var dlg = new HomeworkDialog(row.SubjectName, row.HomeworkText, row.IsDone, isNextMode: false, _state?.Subjects ?? []);
-            if (dlg.ShowDialog() == true)
+            if (dlg.ShowDialog() == true && await EnsurePhoneDiscoveredAsync())
             {
                 try
                 {
                     await _syncClient.SaveHomeworkAsync(
-                        _config.PhoneIp, _config.Port, _config.Pin,
+                        _config.LastKnownIp!, _config.Port, _config.Pin,
                         row.HomeworkId, row.DateStr, row.SubjectName, dlg.HomeworkTextResult, dlg.IsDoneResult, row.ScheduleSlotId
                     );
                     await SyncAsync();
                 }
                 catch { }
             }
-            DesktopInterop.SendToBottom(this);
+            DesktopInterop.EnsureVisibleOnDesktop(this, _userHidWidget);
         }
     }
 
     private async void AddNextHwButton_Click(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(_config.PhoneIp) || string.IsNullOrWhiteSpace(_config.Pin))
+        if (string.IsNullOrWhiteSpace(_config.Pin))
         {
             OpenConnectionDialog();
             return;
         }
         var dlg = new HomeworkDialog("", "", false, isNextMode: true, _state?.Subjects ?? []);
-        if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.SubjectResult))
+        if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.SubjectResult) && await EnsurePhoneDiscoveredAsync())
         {
             try
             {
                 await _syncClient.SaveNextLessonHomeworkAsync(
-                    _config.PhoneIp, _config.Port, _config.Pin,
+                    _config.LastKnownIp!, _config.Port, _config.Pin,
                     dlg.SubjectResult, dlg.HomeworkTextResult
                 );
                 await SyncAsync();
             }
             catch { }
         }
-        DesktopInterop.SendToBottom(this);
+        DesktopInterop.EnsureVisibleOnDesktop(this, _userHidWidget);
     }
 
     private async void OpenConnectionDialog()
     {
-        var dlg = new ConnectionDialog(_syncClient, _config.PhoneIp ?? "", _config.Pin);
+        var dlg = new ConnectionDialog(_syncClient, _config.Pin);
         if (dlg.ShowDialog() == true)
         {
-            _config.PhoneIp = dlg.IpResult;
             _config.Pin = dlg.PinResult;
+            if (!string.IsNullOrWhiteSpace(dlg.DiscoveredIpResult))
+            {
+                _config.LastKnownIp = dlg.DiscoveredIpResult;
+                _config.Port = dlg.DiscoveredPortResult;
+            }
+            else
+            {
+                _config.LastKnownIp = null;
+            }
             LocalStorage.SaveConfig(_config);
             await SyncAsync();
         }
-        DesktopInterop.SendToBottom(this);
+        DesktopInterop.EnsureVisibleOnDesktop(this, _userHidWidget);
     }
 }
