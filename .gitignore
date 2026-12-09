@@ -22,3 +22,4 @@ release/
 Thumbs.db
 *.jpg
 *.png
+!app/src/main/res/**/*.png
