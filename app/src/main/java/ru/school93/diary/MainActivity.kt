@@ -7,6 +7,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -71,78 +78,90 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                when (subScreen) {
-                    SubScreen.SCHEDULE_EDITOR -> {
-                        BackHandler { subScreen = SubScreen.NONE }
-                        ScheduleEditorScreen(
-                            allSlots = state.allSlots,
-                            subjectNames = state.subjectNames,
-                            initialDayOfWeek = state.selectedDayOfWeek,
-                            onBack = { subScreen = SubScreen.NONE },
-                            onSaveSlot = diaryViewModel::saveScheduleSlot,
-                            onDeleteSlot = diaryViewModel::deleteScheduleSlot
-                        )
-                    }
+                AnimatedContent(
+                    targetState = subScreen,
+                    transitionSpec = {
+                        val enteringSub = targetState != SubScreen.NONE
+                        (slideInHorizontally(tween(240)) { if (enteringSub) it / 4 else -it / 4 } + fadeIn(tween(220)))
+                            .togetherWith(
+                                slideOutHorizontally(tween(200)) { if (enteringSub) -it / 6 else it / 4 } + fadeOut(tween(180))
+                            )
+                    },
+                    label = "subScreenTransition"
+                ) { currentSubScreen ->
+                    when (currentSubScreen) {
+                        SubScreen.SCHEDULE_EDITOR -> {
+                            BackHandler { subScreen = SubScreen.NONE }
+                            ScheduleEditorScreen(
+                                allSlots = state.allSlots,
+                                subjectNames = state.subjectNames,
+                                initialDayOfWeek = state.selectedDayOfWeek,
+                                onBack = { subScreen = SubScreen.NONE },
+                                onSaveSlot = diaryViewModel::saveScheduleSlot,
+                                onDeleteSlot = diaryViewModel::deleteScheduleSlot
+                            )
+                        }
 
-                    SubScreen.NOTIFICATION_SETTINGS -> {
-                        BackHandler { subScreen = SubScreen.NONE }
-                        NotificationSettingsScreen(
-                            onBack = { subScreen = SubScreen.NONE }
-                        )
-                    }
+                        SubScreen.NOTIFICATION_SETTINGS -> {
+                            BackHandler { subScreen = SubScreen.NONE }
+                            NotificationSettingsScreen(
+                                onBack = { subScreen = SubScreen.NONE }
+                            )
+                        }
 
-                    SubScreen.NONE -> {
-                        MainScreen(
-                            state = state,
-                            onPreviousWeek = diaryViewModel::previousWeek,
-                            onNextWeek = diaryViewModel::nextWeek,
-                            onJumpToCurrentWeek = diaryViewModel::jumpToCurrentWeek,
-                            onSelectDay = diaryViewModel::selectDay,
-                            onOpenScheduleEditor = { subScreen = SubScreen.SCHEDULE_EDITOR },
-                            onOpenNotificationSettings = { subScreen = SubScreen.NOTIFICATION_SETTINGS },
-                            onClickScheduledLesson = { lessonUi ->
-                                activeModal = ActiveHomeworkModal.SlotModal(
-                                    date = state.selectedDate,
-                                    lesson = lessonUi,
-                                    existing = lessonUi.homework
-                                )
-                            },
-                            onClickCustomLesson = { entry ->
-                                activeModal = ActiveHomeworkModal.CustomModal(
-                                    date = state.selectedDate,
-                                    existing = entry
-                                )
-                            },
-                            onToggleDone = diaryViewModel::toggleHomeworkDone,
-                            onClickAddCustomLesson = {
-                                activeModal = ActiveHomeworkModal.CustomModal(
-                                    date = state.selectedDate,
-                                    existing = null
-                                )
-                            },
-                            onClickNextLessonHomework = {
-                                activeModal = ActiveHomeworkModal.NextLessonModal(LocalDate.now())
-                            },
-                            onAddMissingOverrideLesson = { num, subj, room, markComplete ->
-                                diaryViewModel.addOverrideLesson(
-                                    date = state.selectedDate,
-                                    lessonNumber = num,
-                                    subjectName = subj,
-                                    room = room,
-                                    markComplete = markComplete
-                                )
-                            },
-                            onApplyPastedSchedule = { rawText ->
-                                diaryViewModel.applyPastedScheduleText(state.selectedDate, rawText)
-                            },
-                            onMarkOverrideComplete = {
-                                diaryViewModel.markOverrideComplete(state.selectedDate)
-                            },
-                            onResetDayOverride = {
-                                diaryViewModel.resetOverrideForDate(state.selectedDate)
-                            },
-                            onPreviewPhoto = { path -> previewPhotoPath = path }
-                        )
+                        SubScreen.NONE -> {
+                            MainScreen(
+                                state = state,
+                                onPreviousWeek = diaryViewModel::previousWeek,
+                                onNextWeek = diaryViewModel::nextWeek,
+                                onJumpToCurrentWeek = diaryViewModel::jumpToCurrentWeek,
+                                onSelectDay = diaryViewModel::selectDay,
+                                onOpenScheduleEditor = { subScreen = SubScreen.SCHEDULE_EDITOR },
+                                onOpenNotificationSettings = { subScreen = SubScreen.NOTIFICATION_SETTINGS },
+                                onClickScheduledLesson = { lessonUi ->
+                                    activeModal = ActiveHomeworkModal.SlotModal(
+                                        date = state.selectedDate,
+                                        lesson = lessonUi,
+                                        existing = lessonUi.homework
+                                    )
+                                },
+                                onClickCustomLesson = { entry ->
+                                    activeModal = ActiveHomeworkModal.CustomModal(
+                                        date = state.selectedDate,
+                                        existing = entry
+                                    )
+                                },
+                                onToggleDone = diaryViewModel::toggleHomeworkDone,
+                                onClickAddCustomLesson = {
+                                    activeModal = ActiveHomeworkModal.CustomModal(
+                                        date = state.selectedDate,
+                                        existing = null
+                                    )
+                                },
+                                onClickNextLessonHomework = {
+                                    activeModal = ActiveHomeworkModal.NextLessonModal(LocalDate.now())
+                                },
+                                onAddMissingOverrideLesson = { num, subj, room, markComplete ->
+                                    diaryViewModel.addOverrideLesson(
+                                        date = state.selectedDate,
+                                        lessonNumber = num,
+                                        subjectName = subj,
+                                        room = room,
+                                        markComplete = markComplete
+                                    )
+                                },
+                                onApplyPastedSchedule = { rawText ->
+                                    diaryViewModel.applyPastedScheduleText(state.selectedDate, rawText)
+                                },
+                                onMarkOverrideComplete = {
+                                    diaryViewModel.markOverrideComplete(state.selectedDate)
+                                },
+                                onResetDayOverride = {
+                                    diaryViewModel.resetOverrideForDate(state.selectedDate)
+                                },
+                                onPreviewPhoto = { path -> previewPhotoPath = path }
+                            )
+                        }
                     }
                 }
 

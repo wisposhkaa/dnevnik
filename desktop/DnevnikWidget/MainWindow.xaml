@@ -2,11 +2,11 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="dnevnik"
+        Title="Расписание"
         Width="340"
         Height="480"
         MinWidth="300"
-        MinHeight="240"
+        MinHeight="260"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -22,7 +22,20 @@
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
-        <!-- Sleek monochrome thin ScrollBar -->
+        <SolidColorBrush x:Key="ThemeWindowBg" Color="#FF1C1E22" />
+        <SolidColorBrush x:Key="ThemeCardBg" Color="#FF16181C" />
+        <SolidColorBrush x:Key="ThemeSurfaceAltBg" Color="#FF25282E" />
+        <SolidColorBrush x:Key="ThemeBorder" Color="#FF30333A" />
+        <SolidColorBrush x:Key="ThemeSubtleBorder" Color="#FF262930" />
+        <SolidColorBrush x:Key="ThemeTextPrimary" Color="#FFF5F5F7" />
+        <SolidColorBrush x:Key="ThemeTextSecondary" Color="#FF8E929B" />
+        <SolidColorBrush x:Key="ThemeTextHomework" Color="#FFD4D7DD" />
+        <SolidColorBrush x:Key="ThemeTextDone" Color="#FF7A7E87" />
+        <SolidColorBrush x:Key="ThemeAccentBg" Color="#FFF5F5F7" />
+        <SolidColorBrush x:Key="ThemeAccentFg" Color="#FF14161A" />
+        <SolidColorBrush x:Key="ThemeHoverRowBg" Color="#FF202329" />
+        <SolidColorBrush x:Key="ThemeCurrentRowBg" Color="#FF25282F" />
+
         <Style TargetType="ScrollBar">
             <Setter Property="Width" Value="6" />
             <Setter Property="MinWidth" Value="6" />
@@ -40,15 +53,15 @@
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
                                                 <Border x:Name="ThumbBorder"
-                                                        Background="#3E424C"
+                                                        Background="{DynamicResource ThemeBorder}"
                                                         CornerRadius="3"
                                                         Width="4" />
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="ThumbBorder" Property="Background" Value="#6C7280" />
+                                                        <Setter TargetName="ThumbBorder" Property="Background" Value="{DynamicResource ThemeTextSecondary}" />
                                                     </Trigger>
                                                     <Trigger Property="IsDragging" Value="True">
-                                                        <Setter TargetName="ThumbBorder" Property="Background" Value="#9CA3AF" />
+                                                        <Setter TargetName="ThumbBorder" Property="Background" Value="{DynamicResource ThemeTextPrimary}" />
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate>
@@ -65,7 +78,6 @@
             </Setter>
         </Style>
 
-        <!-- Minimalist monochrome circular checkbox matching reference widget -->
         <Style x:Key="MonoCircleCheckBox" TargetType="CheckBox">
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
@@ -75,12 +87,12 @@
                             <Ellipse x:Name="Ring"
                                      Width="16"
                                      Height="16"
-                                     Stroke="#6E737D"
+                                     Stroke="{DynamicResource ThemeTextSecondary}"
                                      StrokeThickness="1.5"
                                      Fill="Transparent" />
                             <Path x:Name="CheckMark"
                                   Data="M 4.5,9 L 7.5,12 L 13,6"
-                                  Stroke="#1C1E22"
+                                  Stroke="{DynamicResource ThemeAccentFg}"
                                   StrokeThickness="1.8"
                                   StrokeStartLineCap="Round"
                                   StrokeEndLineCap="Round"
@@ -88,12 +100,12 @@
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Ring" Property="Fill" Value="#F5F5F7" />
-                                <Setter TargetName="Ring" Property="Stroke" Value="#F5F5F7" />
+                                <Setter TargetName="Ring" Property="Fill" Value="{DynamicResource ThemeAccentBg}" />
+                                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource ThemeAccentBg}" />
                                 <Setter TargetName="CheckMark" Property="Visibility" Value="Visible" />
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Ring" Property="Stroke" Value="#D1D5DB" />
+                                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource ThemeTextPrimary}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -102,88 +114,65 @@
         </Style>
     </Window.Resources>
 
-    <Border Background="#F01C1E22"
-            BorderBrush="#30333A"
+    <!-- 100% opaque surface (no transparent widget body) -->
+    <Border Background="{DynamicResource ThemeWindowBg}"
+            BorderBrush="{DynamicResource ThemeBorder}"
             BorderThickness="1"
             CornerRadius="20"
-            Padding="16,14,16,12">
+            Padding="14,12,14,10">
         <Grid>
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- Draggable Header (pure monochrome: title + day arrows + "+ ДЗ") -->
+            <!-- Compact draggable bar (date range + Today pill + "+ ДЗ", NO "dnevnik" text) -->
             <Grid x:Name="DragHeader"
                   Background="Transparent"
                   MouseLeftButtonDown="DragHeader_MouseLeftButtonDown"
-                  Margin="0,0,0,12"
+                  Margin="0,0,0,8"
                   Cursor="SizeAll">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <TextBlock Text="dnevnik"
-                           Foreground="#F5F5F7"
-                           FontSize="16"
-                           FontWeight="Bold"
+                <TextBlock x:Name="WeekRangeLabel"
+                           Text="Расписание"
+                           Foreground="{DynamicResource ThemeTextSecondary}"
+                           FontSize="12"
+                           FontWeight="SemiBold"
                            VerticalAlignment="Center"
                            Cursor="Hand"
-                           ToolTip="Нажми, чтобы вернуться к сегодняшнему дню"
+                           ToolTip="Вернуться к сегодняшнему дню"
                            MouseLeftButtonDown="DayHeaderText_MouseLeftButtonDown" />
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Click="PrevDay_Click"
-                            Background="#25282E"
-                            BorderBrush="#343840"
+                    <Button x:Name="TodayJumpButton"
+                            Click="TodayJumpButton_Click"
+                            Visibility="Collapsed"
+                            Background="{DynamicResource ThemeSurfaceAltBg}"
+                            Foreground="{DynamicResource ThemeTextPrimary}"
+                            BorderBrush="{DynamicResource ThemeBorder}"
                             BorderThickness="1"
-                            Padding="8,5"
-                            Margin="0,0,4,0"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Padding="8,4"
+                            Margin="0,0,6,0"
                             Cursor="Hand">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <Border Background="{TemplateBinding Background}"
                                         BorderBrush="{TemplateBinding BorderBrush}"
                                         BorderThickness="{TemplateBinding BorderThickness}"
-                                        CornerRadius="8"
+                                        CornerRadius="7"
                                         Padding="{TemplateBinding Padding}">
-                                    <Path Data="M 9,2 L 4,7 L 9,12"
-                                          Width="8"
-                                          Height="10"
-                                          Stretch="Uniform"
-                                          Stroke="#E5E7EB"
-                                          StrokeThickness="1.8"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round" />
-                                </Border>
-                            </ControlTemplate>
-                        </Button.Template>
-                    </Button>
-
-                    <Button Click="NextDay_Click"
-                            Background="#25282E"
-                            BorderBrush="#343840"
-                            BorderThickness="1"
-                            Padding="8,5"
-                            Margin="0,0,8,0"
-                            Cursor="Hand">
-                        <Button.Template>
-                            <ControlTemplate TargetType="Button">
-                                <Border Background="{TemplateBinding Background}"
-                                        BorderBrush="{TemplateBinding BorderBrush}"
-                                        BorderThickness="{TemplateBinding BorderThickness}"
-                                        CornerRadius="8"
-                                        Padding="{TemplateBinding Padding}">
-                                    <Path Data="M 4,2 L 9,7 L 4,12"
-                                          Width="8"
-                                          Height="10"
-                                          Stretch="Uniform"
-                                          Stroke="#E5E7EB"
-                                          StrokeThickness="1.8"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round" />
+                                    <TextBlock Text="Сегодня"
+                                               Foreground="{TemplateBinding Foreground}"
+                                               FontSize="{TemplateBinding FontSize}"
+                                               FontWeight="{TemplateBinding FontWeight}" />
                                 </Border>
                             </ControlTemplate>
                         </Button.Template>
@@ -191,11 +180,11 @@
 
                     <Button x:Name="AddNextHwButton"
                             Click="AddNextHwButton_Click"
-                            Background="#F5F5F7"
-                            Foreground="#14161A"
+                            Background="{DynamicResource ThemeAccentBg}"
+                            Foreground="{DynamicResource ThemeAccentFg}"
                             FontSize="11.5"
                             FontWeight="SemiBold"
-                            Padding="10,5"
+                            Padding="10,4"
                             Cursor="Hand">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
@@ -213,168 +202,365 @@
                 </StackPanel>
             </Grid>
 
-            <!-- Multi-day responsive grid (stretches to show more days!) -->
-            <ItemsControl x:Name="DaysContainer" Grid.Row="1">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <UniformGrid x:Name="DaysUniformGrid" Columns="1" Rows="1" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Border Background="#16181C"
-                                BorderBrush="#282B31"
-                                BorderThickness="1"
-                                CornerRadius="14"
-                                Padding="12,10"
-                                Margin="3">
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
-                                </Grid.RowDefinitions>
+            <!-- Top Calendar Week Strip (Пн..Сб like Android) -->
+            <Grid Grid.Row="1" Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-                                <TextBlock Text="{Binding DateTitle}"
-                                           Foreground="#F5F5F7"
-                                           FontSize="13.5"
-                                           FontWeight="SemiBold"
-                                           Margin="0,0,0,8" />
+                <Button Click="PrevWeek_Click"
+                        Background="{DynamicResource ThemeSurfaceAltBg}"
+                        BorderBrush="{DynamicResource ThemeBorder}"
+                        BorderThickness="1"
+                        Width="24"
+                        Height="40"
+                        Margin="0,0,5,0"
+                        Cursor="Hand"
+                        ToolTip="Предыдущая неделя">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8">
+                                <Path Data="M 8,2 L 3,7 L 8,12"
+                                      Width="7"
+                                      Height="10"
+                                      Stretch="Uniform"
+                                      Stroke="{DynamicResource ThemeTextPrimary}"
+                                      StrokeThickness="1.7"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center" />
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
 
-                                <Border Grid.Row="1"
-                                        Background="#25272C"
-                                        BorderBrush="#42464F"
-                                        BorderThickness="1"
-                                        CornerRadius="8"
-                                        Padding="8,5"
-                                        Margin="0,0,0,8">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsIncomplete}" Value="True">
-                                                    <Setter Property="Visibility" Value="Visible" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <TextBlock Text="Уведомление SelfMax обрезалось — допиши на телефоне"
-                                               Foreground="#E5E7EB"
-                                               FontSize="11"
-                                               TextWrapping="Wrap" />
-                                </Border>
+                <ItemsControl x:Name="WeekStripItems" Grid.Column="1">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Columns="6" Rows="1" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="1.5,0"
+                                    CornerRadius="9"
+                                    Padding="2,5"
+                                    BorderThickness="1"
+                                    Cursor="Hand"
+                                    MouseLeftButtonDown="WeekStripDay_MouseLeftButtonDown">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="{DynamicResource ThemeCardBg}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource ThemeSubtleBorder}" />
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource ThemeHoverRowBg}" />
+                                            </Trigger>
+                                            <DataTrigger Binding="{Binding IsToday}" Value="True">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource ThemeTextSecondary}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource ThemeAccentBg}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentBg}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="{Binding ShortDayName}"
+                                               FontSize="9.5"
+                                               FontWeight="Medium"
+                                               HorizontalAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource ThemeTextSecondary}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DataContext.IsSelected, RelativeSource={RelativeSource AncestorType=Border}}" Value="True">
+                                                        <Setter Property="Foreground" Value="{DynamicResource ThemeAccentFg}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding DayNumber}"
+                                               FontSize="12"
+                                               FontWeight="Bold"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,1,0,2">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DataContext.IsSelected, RelativeSource={RelativeSource AncestorType=Border}}" Value="True">
+                                                        <Setter Property="Foreground" Value="{DynamicResource ThemeAccentFg}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <Ellipse Width="4" Height="4" HorizontalAlignment="Center">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Fill" Value="Transparent" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasAnyHomework}" Value="True">
+                                                        <Setter Property="Fill" Value="{DynamicResource ThemeTextSecondary}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding HasPendingHomework}" Value="True">
+                                                        <Setter Property="Fill" Value="{DynamicResource ThemeTextPrimary}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                        <Setter Property="Fill" Value="{DynamicResource ThemeAccentFg}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
 
-                                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
-                                    <ItemsControl ItemsSource="{Binding Lessons}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border BorderBrush="#262930"
-                                                        BorderThickness="0,0,0,1"
-                                                        Padding="2,7"
-                                                        Cursor="Hand"
-                                                        MouseLeftButtonDown="LessonCard_MouseLeftButtonDown">
-                                                    <Border.Style>
-                                                        <Style TargetType="Border">
-                                                            <Setter Property="Background" Value="Transparent" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsCurrentLesson}" Value="True">
-                                                                    <Setter Property="Background" Value="#25282F" />
-                                                                </DataTrigger>
-                                                                <Trigger Property="IsMouseOver" Value="True">
-                                                                    <Setter Property="Background" Value="#202329" />
-                                                                </Trigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Border.Style>
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="22" />
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                        </Grid.ColumnDefinitions>
+                <Button Grid.Column="2"
+                        Click="NextWeek_Click"
+                        Background="{DynamicResource ThemeSurfaceAltBg}"
+                        BorderBrush="{DynamicResource ThemeBorder}"
+                        BorderThickness="1"
+                        Width="24"
+                        Height="40"
+                        Margin="5,0,0,0"
+                        Cursor="Hand"
+                        ToolTip="Следующая неделя">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8">
+                                <Path Data="M 3,2 L 8,7 L 3,12"
+                                      Width="7"
+                                      Height="10"
+                                      Stretch="Uniform"
+                                      Stroke="{DynamicResource ThemeTextPrimary}"
+                                      StrokeThickness="1.7"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center" />
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+            </Grid>
 
-                                                        <TextBlock Text="{Binding NumberLabel}"
-                                                                   Foreground="#8E929B"
-                                                                   FontSize="12"
-                                                                   FontWeight="SemiBold"
-                                                                   VerticalAlignment="Top"
-                                                                   Margin="0,2,0,0" />
+            <!-- Multi-day animated schedule grid (1..6 Mon-Sat columns) -->
+            <Grid Grid.Row="2" ClipToBounds="True">
+                <ItemsControl x:Name="DaysContainer">
+                    <ItemsControl.RenderTransform>
+                        <TranslateTransform x:Name="DaysSlideTransform" X="0" />
+                    </ItemsControl.RenderTransform>
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid x:Name="DaysUniformGrid" Columns="1" Rows="1" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="{DynamicResource ThemeCardBg}"
+                                    BorderThickness="1"
+                                    CornerRadius="14"
+                                    Padding="12,10"
+                                    Margin="3">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource ThemeSubtleBorder}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorder}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
 
-                                                        <StackPanel Grid.Column="1">
-                                                            <TextBlock Text="{Binding SubjectName}"
-                                                                       Foreground="#F5F5F7"
-                                                                       FontSize="13"
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding DateTitle}"
+                                                   Foreground="{DynamicResource ThemeTextPrimary}"
+                                                   FontSize="13.5"
+                                                   FontWeight="SemiBold"
+                                                   VerticalAlignment="Center" />
+                                        <Border Grid.Column="1"
+                                                Background="{DynamicResource ThemeSurfaceAltBg}"
+                                                CornerRadius="5"
+                                                Padding="5,2"
+                                                VerticalAlignment="Center">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsOverridden}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="Изм."
+                                                       Foreground="{DynamicResource ThemeTextSecondary}"
+                                                       FontSize="10"
+                                                       FontWeight="SemiBold" />
+                                        </Border>
+                                    </Grid>
+
+                                    <Border Grid.Row="1"
+                                            Background="{DynamicResource ThemeSurfaceAltBg}"
+                                            BorderBrush="{DynamicResource ThemeBorder}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Padding="8,5"
+                                            Margin="0,0,0,8">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsIncomplete}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="Уведомление SelfMax обрезалось — допиши на телефоне"
+                                                   Foreground="{DynamicResource ThemeTextHomework}"
+                                                   FontSize="11"
+                                                   TextWrapping="Wrap" />
+                                    </Border>
+
+                                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl ItemsSource="{Binding Lessons}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border BorderBrush="{DynamicResource ThemeSubtleBorder}"
+                                                            BorderThickness="0,0,0,1"
+                                                            Padding="4,7"
+                                                            Cursor="Hand"
+                                                            MouseLeftButtonDown="LessonCard_MouseLeftButtonDown">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="Transparent" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsCurrentLesson}" Value="True">
+                                                                        <Setter Property="Background" Value="{DynamicResource ThemeCurrentRowBg}" />
+                                                                    </DataTrigger>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter Property="Background" Value="{DynamicResource ThemeHoverRowBg}" />
+                                                                    </Trigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="22" />
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+
+                                                            <TextBlock Text="{Binding NumberLabel}"
+                                                                       Foreground="{DynamicResource ThemeTextSecondary}"
+                                                                       FontSize="12"
                                                                        FontWeight="SemiBold"
-                                                                       TextTrimming="CharacterEllipsis" />
-                                                            <TextBlock Text="{Binding MetaLine}"
-                                                                       Foreground="#8E929B"
-                                                                       FontSize="11"
-                                                                       Margin="0,1,0,0" />
-                                                            <TextBlock Text="{Binding HomeworkText}"
-                                                                       Foreground="#D4D7DD"
-                                                                       FontSize="11.5"
-                                                                       TextWrapping="Wrap"
-                                                                       Margin="0,4,0,0">
-                                                                <TextBlock.Style>
-                                                                    <Style TargetType="TextBlock">
-                                                                        <Setter Property="Visibility" Value="Visible" />
-                                                                        <Style.Triggers>
-                                                                            <DataTrigger Binding="{Binding HasHomework}" Value="False">
-                                                                                <Setter Property="Visibility" Value="Collapsed" />
-                                                                            </DataTrigger>
-                                                                            <DataTrigger Binding="{Binding IsDone}" Value="True">
-                                                                                <Setter Property="TextDecorations" Value="Strikethrough" />
-                                                                                <Setter Property="Foreground" Value="#7A7E87" />
-                                                                            </DataTrigger>
-                                                                        </Style.Triggers>
-                                                                    </Style>
-                                                                </TextBlock.Style>
-                                                            </TextBlock>
-                                                        </StackPanel>
+                                                                       VerticalAlignment="Top"
+                                                                       Margin="0,2,0,0" />
 
-                                                        <CheckBox Grid.Column="2"
-                                                                  Style="{StaticResource MonoCircleCheckBox}"
-                                                                  IsChecked="{Binding IsDone, Mode=OneWay}"
-                                                                  Click="HomeworkCheckBox_Click"
-                                                                  VerticalAlignment="Top"
-                                                                  Margin="8,2,0,0">
-                                                            <CheckBox.Visibility>
-                                                                <Binding Path="HasHomework">
-                                                                    <Binding.Converter>
-                                                                        <BooleanToVisibilityConverter />
-                                                                    </Binding.Converter>
-                                                                </Binding>
-                                                            </CheckBox.Visibility>
-                                                        </CheckBox>
-                                                    </Grid>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </ScrollViewer>
-                            </Grid>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+                                                            <StackPanel Grid.Column="1">
+                                                                <TextBlock Text="{Binding SubjectName}"
+                                                                           Foreground="{DynamicResource ThemeTextPrimary}"
+                                                                           FontSize="13"
+                                                                           FontWeight="SemiBold"
+                                                                           TextTrimming="CharacterEllipsis" />
+                                                                <TextBlock Text="{Binding MetaLine}"
+                                                                           Foreground="{DynamicResource ThemeTextSecondary}"
+                                                                           FontSize="11"
+                                                                           Margin="0,1,0,0" />
+                                                                <TextBlock Text="{Binding HomeworkText}"
+                                                                           FontSize="11.5"
+                                                                           TextWrapping="Wrap"
+                                                                           Margin="0,4,0,0">
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock">
+                                                                            <Setter Property="Foreground" Value="{DynamicResource ThemeTextHomework}" />
+                                                                            <Setter Property="Visibility" Value="Visible" />
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding HasHomework}" Value="False">
+                                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding IsDone}" Value="True">
+                                                                                    <Setter Property="TextDecorations" Value="Strikethrough" />
+                                                                                    <Setter Property="Foreground" Value="{DynamicResource ThemeTextDone}" />
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
+                                                            </StackPanel>
 
-            <TextBlock x:Name="EmptyStateText"
-                       Grid.Row="1"
-                       Text="Введи 4-значный код из настроек телефона (правый клик в трее)"
-                       Foreground="#8E929B"
-                       FontSize="12"
-                       TextWrapping="Wrap"
-                       TextAlignment="Center"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       Visibility="Collapsed" />
+                                                            <CheckBox Grid.Column="2"
+                                                                      Style="{StaticResource MonoCircleCheckBox}"
+                                                                      IsChecked="{Binding IsDone, Mode=OneWay}"
+                                                                      Click="HomeworkCheckBox_Click"
+                                                                      VerticalAlignment="Top"
+                                                                      Margin="8,2,0,0">
+                                                                <CheckBox.Visibility>
+                                                                    <Binding Path="HasHomework">
+                                                                        <Binding.Converter>
+                                                                            <BooleanToVisibilityConverter />
+                                                                        </Binding.Converter>
+                                                                    </Binding>
+                                                                </CheckBox.Visibility>
+                                                            </CheckBox>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock x:Name="EmptyStateText"
+                           Text="Введи 4-значный код из настроек телефона (правый клик в трее)"
+                           Foreground="{DynamicResource ThemeTextSecondary}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Visibility="Collapsed" />
+            </Grid>
 
             <!-- Subtle bottom-right resize indicator -->
-            <Path Grid.Row="2"
+            <Path Grid.Row="3"
                   Data="M 10,2 L 2,10 M 10,6 L 6,10"
                   Width="10"
                   Height="10"
-                  Stroke="#4B505B"
+                  Stroke="{DynamicResource ThemeBorder}"
                   StrokeThickness="1.3"
                   HorizontalAlignment="Right"
                   Margin="0,4,-2,-2"

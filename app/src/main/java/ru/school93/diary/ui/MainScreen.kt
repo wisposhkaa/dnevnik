@@ -1,5 +1,17 @@
 package ru.school93.diary.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -108,11 +120,6 @@ fun MainScreen(
     val weekRangeText = remember(state.weekMonday) {
         formatWeekRange(state.weekMonday)
     }
-    val selectedDayHeader = remember(state.selectedDate, state.selectedDayOfWeek) {
-        val dayName = fullDayNames.getOrElse(state.selectedDayOfWeek - 1) { "" }
-        val datePart = state.selectedDate.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale("ru")))
-        "$dayName, $datePart"
-    }
     val today = remember { LocalDate.now() }
     val nowTime = remember(state.selectedDate) { LocalTime.now() }
 
@@ -199,174 +206,199 @@ fun MainScreen(
 
             HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
-            LazyColumn(
+            AnimatedContent(
+                targetState = state,
+                contentKey = { it.selectedDate },
+                transitionSpec = {
+                    val forward = !targetState.selectedDate.isBefore(initialState.selectedDate)
+                    val offset = if (forward) 1 else -1
+                    (slideInHorizontally(tween(220)) { it / 5 * offset } + fadeIn(tween(200)))
+                        .togetherWith(slideOutHorizontally(tween(180)) { -it / 6 * offset } + fadeOut(tween(160)))
+                },
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item(key = "day_header") {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 4.dp)
-                    ) {
-                        Text(
-                            text = selectedDayHeader,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (state.weekOffset != 0L) {
+                label = "dayContentTransition"
+            ) { pageState ->
+                val pageDayHeader = remember(pageState.selectedDate, pageState.selectedDayOfWeek) {
+                    val dayName = fullDayNames.getOrElse(pageState.selectedDayOfWeek - 1) { "" }
+                    val datePart = pageState.selectedDate.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale("ru")))
+                    "$dayName, $datePart"
+                }
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item(key = "day_header") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 4.dp)
+                        ) {
+                            Text(
+                                text = pageDayHeader,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.weight(1f)
+                            )
+                            AnimatedVisibility(
+                                visible = pageState.weekOffset != 0L,
+                                enter = fadeIn(tween(180)) + expandVertically(tween(180)),
+                                exit = fadeOut(tween(150)) + shrinkVertically(tween(150))
+                            ) {
+                                Surface(
+                                    onClick = onJumpToCurrentWeek,
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Today,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "Сегодня",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (pageState.dayOverrideMeta?.isIncomplete == true) {
+                        item(key = "incomplete_banner") {
+                            IncompleteScheduleBanner(
+                                onPasteFull = { showPasteScheduleDialog = true },
+                                onAddLesson = { showAddMissingOverrideDialog = true },
+                                onMarkComplete = onMarkOverrideComplete,
+                                onReset = onResetDayOverride
+                            )
+                        }
+                    } else if (pageState.isOverriddenDay) {
+                        item(key = "override_banner") {
                             Surface(
-                                onClick = onJumpToCurrentWeek,
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animateContentSize(tween(200))
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
                                 ) {
-                                    Icon(
-                                        Icons.Outlined.Today,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = "Сегодня",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
+                                        text = "Изменённое расписание",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f)
                                     )
+                                    TextButton(onClick = { showPasteScheduleDialog = true }) {
+                                        Text("Вставить")
+                                    }
+                                    TextButton(onClick = { showAddMissingOverrideDialog = true }) {
+                                        Text("+ Урок")
+                                    }
+                                    TextButton(onClick = onResetDayOverride) {
+                                        Text("Сброс")
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                if (state.dayOverrideMeta?.isIncomplete == true) {
-                    item(key = "incomplete_banner") {
-                        IncompleteScheduleBanner(
-                            onPasteFull = { showPasteScheduleDialog = true },
-                            onAddLesson = { showAddMissingOverrideDialog = true },
-                            onMarkComplete = onMarkOverrideComplete,
-                            onReset = onResetDayOverride
-                        )
-                    }
-                } else if (state.isOverriddenDay) {
-                    item(key = "override_banner") {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                    if (pageState.effectiveLessons.isEmpty() && pageState.customLessons.isEmpty()) {
+                        item(key = "empty_day") {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "Изменённое расписание",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f)
+                                    text = "В расписании на этот день нет уроков",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(16.dp)
                                 )
-                                TextButton(onClick = { showPasteScheduleDialog = true }) {
-                                    Text("Вставить")
-                                }
-                                TextButton(onClick = { showAddMissingOverrideDialog = true }) {
-                                    Text("+ Урок")
-                                }
-                                TextButton(onClick = onResetDayOverride) {
-                                    Text("Сброс")
-                                }
                             }
                         }
-                    }
-                }
-
-                if (state.effectiveLessons.isEmpty() && state.customLessons.isEmpty()) {
-                    item(key = "empty_day") {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "В расписании на этот день нет уроков",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp)
-                            )
-                        }
-                    }
-                }
-
-                items(
-                    items = state.effectiveLessons,
-                    key = { it.key }
-                ) { item ->
-                    val isCurrent = state.selectedDate == today && isLessonActiveNow(item, nowTime)
-                    ScheduledLessonCard(
-                        item = item,
-                        isCurrentLesson = isCurrent,
-                        onClick = { onClickScheduledLesson(item) },
-                        onToggleDone = { entry -> onToggleDone(entry) },
-                        onPreviewPhoto = onPreviewPhoto
-                    )
-                }
-
-                if (state.customLessons.isNotEmpty()) {
-                    item(key = "custom_header") {
-                        Text(
-                            text = "Дополнительные записи",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 6.dp)
-                        )
                     }
 
                     items(
-                        items = state.customLessons,
-                        key = { "custom_${it.id}" }
-                    ) { entry ->
-                        CustomLessonCard(
-                            entry = entry,
-                            onClick = { onClickCustomLesson(entry) },
-                            onToggleDone = { onToggleDone(entry) },
+                        items = pageState.effectiveLessons,
+                        key = { it.key }
+                    ) { item ->
+                        val isCurrent = pageState.selectedDate == today && isLessonActiveNow(item, nowTime)
+                        ScheduledLessonCard(
+                            item = item,
+                            isCurrentLesson = isCurrent,
+                            onClick = { onClickScheduledLesson(item) },
+                            onToggleDone = { entry -> onToggleDone(entry) },
                             onPreviewPhoto = onPreviewPhoto
                         )
                     }
-                }
 
-                item(key = "add_button") {
-                    Spacer(Modifier.height(4.dp))
-                    OutlinedButton(
-                        onClick = onClickAddCustomLesson,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                    ) {
-                        Icon(
-                            Icons.Outlined.Add,
-                            contentDescription = "Добавить урок",
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Добавить урок на этот день",
-                            style = MaterialTheme.typography.labelLarge
-                        )
+                    if (pageState.customLessons.isNotEmpty()) {
+                        item(key = "custom_header") {
+                            Text(
+                                text = "Дополнительные записи",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                        }
+
+                        items(
+                            items = pageState.customLessons,
+                            key = { "custom_${it.id}" }
+                        ) { entry ->
+                            CustomLessonCard(
+                                entry = entry,
+                                onClick = { onClickCustomLesson(entry) },
+                                onToggleDone = { onToggleDone(entry) },
+                                onPreviewPhoto = onPreviewPhoto
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(20.dp))
+
+                    item(key = "add_button") {
+                        Spacer(Modifier.height(4.dp))
+                        OutlinedButton(
+                            onClick = onClickAddCustomLesson,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.Add,
+                                contentDescription = "Добавить урок",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Добавить урок на этот день",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                        Spacer(Modifier.height(20.dp))
+                    }
                 }
             }
         }
@@ -642,62 +674,88 @@ private fun WeekStripBar(
             )
         }
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.weight(1f)
-        ) {
-            days.forEach { day ->
-                val selected = day.dayOfWeek == selectedDayOfWeek
-                val containerColor = when {
-                    selected -> MaterialTheme.colorScheme.primary
-                    day.isToday -> MaterialTheme.colorScheme.primaryContainer
-                    else -> MaterialTheme.colorScheme.surface
-                }
-                val contentColor = when {
-                    selected -> MaterialTheme.colorScheme.onPrimary
-                    day.isToday -> MaterialTheme.colorScheme.onPrimaryContainer
-                    else -> MaterialTheme.colorScheme.onSurface
-                }
-                val border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        AnimatedContent(
+            targetState = days,
+            contentKey = { list -> list.firstOrNull()?.date ?: "empty" },
+            transitionSpec = {
+                val targetStart = targetState.firstOrNull()?.date
+                val initialStart = initialState.firstOrNull()?.date
+                val forward = targetStart == null || initialStart == null || !targetStart.isBefore(initialStart)
+                val dir = if (forward) 1 else -1
+                (slideInHorizontally(tween(220)) { it / 4 * dir } + fadeIn(tween(200)))
+                    .togetherWith(slideOutHorizontally(tween(180)) { -it / 5 * dir } + fadeOut(tween(160)))
+            },
+            modifier = Modifier.weight(1f),
+            label = "weekStripTransition"
+        ) { weekDays ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                weekDays.forEach { day ->
+                    val selected = day.dayOfWeek == selectedDayOfWeek
+                    val containerColor by animateColorAsState(
+                        targetValue = when {
+                            selected -> MaterialTheme.colorScheme.primary
+                            day.isToday -> MaterialTheme.colorScheme.primaryContainer
+                            else -> MaterialTheme.colorScheme.surface
+                        },
+                        animationSpec = tween(200),
+                        label = "dayPillBg"
+                    )
+                    val contentColor by animateColorAsState(
+                        targetValue = when {
+                            selected -> MaterialTheme.colorScheme.onPrimary
+                            day.isToday -> MaterialTheme.colorScheme.onPrimaryContainer
+                            else -> MaterialTheme.colorScheme.onSurface
+                        },
+                        animationSpec = tween(200),
+                        label = "dayPillFg"
+                    )
+                    val dotColor by animateColorAsState(
+                        targetValue = when {
+                            day.isIncomplete -> MaterialTheme.colorScheme.error
+                            !day.hasAnyHomework -> Color.Transparent
+                            selected -> MaterialTheme.colorScheme.onPrimary
+                            day.hasPendingHomework -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.tertiary
+                        },
+                        animationSpec = tween(200),
+                        label = "dayDot"
+                    )
+                    val border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
 
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = containerColor,
-                    border = border,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { onSelectDay(day.dayOfWeek) }
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(vertical = 8.dp)
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = containerColor,
+                        border = border,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onSelectDay(day.dayOfWeek) }
                     ) {
-                        Text(
-                            text = shortDayNames.getOrElse(day.dayOfWeek - 1) { "" },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = contentColor.copy(alpha = 0.85f)
-                        )
-                        Text(
-                            text = day.date.dayOfMonth.toString(),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = contentColor
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    when {
-                                        day.isIncomplete -> MaterialTheme.colorScheme.error
-                                        !day.hasAnyHomework -> Color.Transparent
-                                        selected -> MaterialTheme.colorScheme.onPrimary
-                                        day.hasPendingHomework -> MaterialTheme.colorScheme.primary
-                                        else -> MaterialTheme.colorScheme.tertiary
-                                    }
-                                )
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = shortDayNames.getOrElse(day.dayOfWeek - 1) { "" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = contentColor.copy(alpha = 0.85f)
+                            )
+                            Text(
+                                text = day.date.dayOfMonth.toString(),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = contentColor
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                        }
                     }
                 }
             }
@@ -725,23 +783,33 @@ private fun ScheduledLessonCard(
 ) {
     val hw = item.homework
     val hasContent = hw != null && (hw.text.isNotBlank() || hw.photoPaths().isNotEmpty())
-    val containerColor = when {
-        hw?.isDone == true -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
-        isCurrentLesson -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-        else -> MaterialTheme.colorScheme.surface
-    }
-    val borderColor = when {
-        isCurrentLesson -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-        hasContent && hw?.isDone == false -> MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
-        else -> MaterialTheme.colorScheme.outlineVariant
-    }
+    val containerColor by animateColorAsState(
+        targetValue = when {
+            hw?.isDone == true -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
+            isCurrentLesson -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+            else -> MaterialTheme.colorScheme.surface
+        },
+        animationSpec = tween(220),
+        label = "lessonCardBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            isCurrentLesson -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+            hasContent && hw?.isDone == false -> MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+            else -> MaterialTheme.colorScheme.outlineVariant
+        },
+        animationSpec = tween(220),
+        label = "lessonCardBorder"
+    )
 
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(tween(220))
     ) {
         Column(
             modifier = Modifier
@@ -820,13 +888,21 @@ private fun ScheduledLessonCard(
                 }
             }
 
-            if (hasContent) {
-                Spacer(Modifier.height(10.dp))
-                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                HomeworkContentBlock(
-                    entry = hw!!,
-                    onPreviewPhoto = onPreviewPhoto
-                )
+            AnimatedVisibility(
+                visible = hasContent,
+                enter = fadeIn(tween(200)) + expandVertically(tween(220)),
+                exit = fadeOut(tween(150)) + shrinkVertically(tween(180))
+            ) {
+                if (hw != null) {
+                    Column {
+                        Spacer(Modifier.height(10.dp))
+                        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                        HomeworkContentBlock(
+                            entry = hw,
+                            onPreviewPhoto = onPreviewPhoto
+                        )
+                    }
+                }
             }
         }
     }
@@ -839,18 +915,24 @@ private fun CustomLessonCard(
     onToggleDone: () -> Unit,
     onPreviewPhoto: (String) -> Unit
 ) {
-    val containerColor = if (entry.isDone) {
-        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
+    val containerColor by animateColorAsState(
+        targetValue = if (entry.isDone) {
+            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        animationSpec = tween(220),
+        label = "customCardBg"
+    )
 
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         color = containerColor,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(tween(220))
     ) {
         Column(
             modifier = Modifier

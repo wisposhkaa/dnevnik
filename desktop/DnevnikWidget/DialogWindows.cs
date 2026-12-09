@@ -313,3 +313,196 @@ public sealed class ConnectionDialog : Window
         stack.Children.Add(okBtn);
     }
 }
+
+public sealed class ColorSettingsDialog : Window
+{
+    public ThemeSettings ResultTheme { get; private set; }
+
+    public ColorSettingsDialog(ThemeSettings current, Action<ThemeSettings>? onLivePreview = null)
+    {
+        ResultTheme = current.Clone();
+        var original = current.Clone();
+        var (_, stack) = DialogChromeHelper.CreateDarkCardWindow(this, "Настройка цветов", 400);
+
+        stack.Children.Add(new TextBlock
+        {
+            Text = "Нажми на цветной квадрат или введи HEX (#RRGGBB). Изменения применяются сразу.",
+            Foreground = new SolidColorBrush(MediaColor.FromRgb(142, 146, 155)),
+            FontSize = 11.5,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 10)
+        });
+
+        var rows = new List<(string Label, Func<ThemeSettings, string> Get, Action<ThemeSettings, string> Set)>
+        {
+            ("Фон обоев", t => t.WallpaperBg, (t, v) => t.WallpaperBg = v),
+            ("Фон виджета / панели", t => t.WindowBg, (t, v) => t.WindowBg = v),
+            ("Фон карточек дней", t => t.CardBg, (t, v) => t.CardBg = v),
+            ("Кнопки и текущий урок", t => t.SurfaceAltBg, (t, v) => t.SurfaceAltBg = v),
+            ("Рамки и разделители", t => t.BorderColor, (t, v) => t.BorderColor = v),
+            ("Основной текст", t => t.TextPrimary, (t, v) => t.TextPrimary = v),
+            ("Вторичный текст", t => t.TextSecondary, (t, v) => t.TextSecondary = v),
+            ("Акцент (кнопки, выбор)", t => t.AccentBg, (t, v) => t.AccentBg = v),
+            ("Текст на акценте", t => t.AccentFg, (t, v) => t.AccentFg = v)
+        };
+
+        var updaters = new List<Action>();
+
+        foreach (var row in rows)
+        {
+            var grid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
+
+            grid.Children.Add(new TextBlock
+            {
+                Text = row.Label,
+                FontSize = 12,
+                Foreground = new SolidColorBrush(MediaColor.FromRgb(229, 231, 235)),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            var box = new System.Windows.Controls.TextBox
+            {
+                Text = row.Get(ResultTheme),
+                MaxLength = 9,
+                FontSize = 11.5,
+                Background = new SolidColorBrush(MediaColor.FromRgb(22, 24, 28)),
+                Foreground = new SolidColorBrush(MediaColor.FromRgb(245, 245, 247)),
+                BorderBrush = new SolidColorBrush(MediaColor.FromRgb(48, 52, 60)),
+                Padding = new Thickness(7, 4, 7, 4),
+                Margin = new Thickness(0, 0, 6, 0)
+            };
+            Grid.SetColumn(box, 1);
+
+            var swatch = new Border
+            {
+                Width = 26,
+                Height = 26,
+                CornerRadius = new CornerRadius(6),
+                BorderBrush = new SolidColorBrush(MediaColor.FromRgb(82, 87, 98)),
+                BorderThickness = new Thickness(1),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                ToolTip = "Выбрать цвет"
+            };
+            Grid.SetColumn(swatch, 2);
+
+            void RefreshSwatch()
+            {
+                var c = ThemePalette.ParseOpaqueColor(row.Get(ResultTheme), MediaColor.FromRgb(28, 30, 34));
+                swatch.Background = new SolidColorBrush(c);
+                if (!string.Equals(box.Text.Trim(), row.Get(ResultTheme), StringComparison.OrdinalIgnoreCase))
+                    box.Text = row.Get(ResultTheme);
+            }
+            updaters.Add(RefreshSwatch);
+            RefreshSwatch();
+
+            bool syncing = false;
+            box.TextChanged += (_, _) =>
+            {
+                if (syncing) return;
+                var txt = box.Text.Trim();
+                if (!txt.StartsWith('#')) txt = "#" + txt;
+                if (txt.Length == 7)
+                {
+                    var parsed = ThemePalette.ParseOpaqueColor(txt, MediaColor.FromRgb(0, 0, 0));
+                    var normalized = $"#{parsed.R:X2}{parsed.G:X2}{parsed.B:X2}";
+                    row.Set(ResultTheme, normalized);
+                    swatch.Background = new SolidColorBrush(parsed);
+                    onLivePreview?.Invoke(ResultTheme);
+                }
+            };
+
+            swatch.MouseLeftButtonDown += (_, _) =>
+            {
+                var cur = ThemePalette.ParseOpaqueColor(row.Get(ResultTheme), MediaColor.FromRgb(28, 30, 34));
+                using var cd = new System.Windows.Forms.ColorDialog
+                {
+                    FullOpen = true,
+                    Color = System.Drawing.Color.FromArgb(cur.R, cur.G, cur.B)
+                };
+                if (cd.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+                {
+                    var hex = $"#{cd.Color.R:X2}{cd.Color.G:X2}{cd.Color.B:X2}";
+                    row.Set(ResultTheme, hex);
+                    syncing = true;
+                    box.Text = hex;
+                    syncing = false;
+                    RefreshSwatch();
+                    onLivePreview?.Invoke(ResultTheme);
+                }
+            };
+
+            grid.Children.Add(box);
+            grid.Children.Add(swatch);
+            stack.Children.Add(grid);
+        }
+
+        // Quick theme presets
+        var presetsRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 12) };
+        void ApplyPreset(ThemeSettings preset)
+        {
+            ResultTheme = preset;
+            foreach (var u in updaters) u();
+            onLivePreview?.Invoke(ResultTheme);
+        }
+
+        var bwBtn = DialogChromeHelper.MakeActionButton("Ч/Б стандарт", primary: false);
+        bwBtn.Margin = new Thickness(0, 0, 6, 0);
+        bwBtn.Click += (_, _) => ApplyPreset(ThemeSettings.MonochromePreset());
+
+        var slateBtn = DialogChromeHelper.MakeActionButton("Пастельный синий", primary: false);
+        slateBtn.Margin = new Thickness(0, 0, 6, 0);
+        slateBtn.Click += (_, _) => ApplyPreset(new ThemeSettings
+        {
+            WallpaperBg = "#111622",
+            WindowBg = "#192030",
+            CardBg = "#141A26",
+            SurfaceAltBg = "#232D42",
+            BorderColor = "#32415E",
+            TextPrimary = "#F1F5F9",
+            TextSecondary = "#94A3B8",
+            AccentBg = "#93C5FD",
+            AccentFg = "#0F172A"
+        });
+
+        var lightBtn = DialogChromeHelper.MakeActionButton("Светлая тема", primary: false);
+        lightBtn.Click += (_, _) => ApplyPreset(new ThemeSettings
+        {
+            WallpaperBg = "#E5E7EB",
+            WindowBg = "#F4F5F7",
+            CardBg = "#FFFFFF",
+            SurfaceAltBg = "#E8EAEE",
+            BorderColor = "#D1D5DB",
+            TextPrimary = "#14161A",
+            TextSecondary = "#6B7280",
+            AccentBg = "#14161A",
+            AccentFg = "#F5F5F7"
+        });
+
+        presetsRow.Children.Add(bwBtn);
+        presetsRow.Children.Add(slateBtn);
+        presetsRow.Children.Add(lightBtn);
+        stack.Children.Add(presetsRow);
+
+        var actions = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
+        var cancelBtn = DialogChromeHelper.MakeActionButton("Отмена", primary: false);
+        cancelBtn.Margin = new Thickness(0, 0, 8, 0);
+        cancelBtn.Click += (_, _) =>
+        {
+            onLivePreview?.Invoke(original);
+            DialogResult = false;
+            Close();
+        };
+        var saveBtn = DialogChromeHelper.MakeActionButton("Сохранить", primary: true);
+        saveBtn.Click += (_, _) =>
+        {
+            DialogResult = true;
+            Close();
+        };
+        actions.Children.Add(cancelBtn);
+        actions.Children.Add(saveBtn);
+        stack.Children.Add(actions);
+    }
+}
