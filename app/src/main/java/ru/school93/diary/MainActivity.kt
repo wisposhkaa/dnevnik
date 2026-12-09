@@ -1,0 +1,199 @@
+package ru.school93.diary
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import ru.school93.diary.notifications.NotificationFeedbackHelper
+import ru.school93.diary.sync.WifiSyncPrefs
+import ru.school93.diary.sync.WifiSyncService
+import ru.school93.diary.ui.ActiveHomeworkModal
+import ru.school93.diary.ui.DiaryTheme
+import ru.school93.diary.ui.DiaryViewModel
+import ru.school93.diary.ui.FullscreenPhotoDialog
+import ru.school93.diary.ui.HomeworkEditorSheet
+import ru.school93.diary.ui.MainScreen
+import ru.school93.diary.ui.NotificationSettingsScreen
+import ru.school93.diary.ui.ScheduleEditorScreen
+import ru.school93.diary.ui.UpdateAvailableDialog
+import ru.school93.diary.updates.AvailableUpdate
+import ru.school93.diary.updates.GitHubUpdater
+import ru.school93.diary.widgets.ActiveHomeworkWidgetProvider
+import java.time.LocalDate
+
+private enum class SubScreen {
+    NONE,
+    SCHEDULE_EDITOR,
+    NOTIFICATION_SETTINGS
+}
+
+class MainActivity : ComponentActivity() {
+    private val diaryViewModel: DiaryViewModel by viewModels()
+    private var openNextHwOnLaunch by mutableStateOf(false)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        handleIntentExtras(intent)
+
+        if (WifiSyncPrefs.isSyncEnabled(this)) {
+            WifiSyncService.start(this)
+        }
+
+        setContent {
+            DiaryTheme {
+                val state by diaryViewModel.uiState.collectAsState()
+
+                var subScreen by remember { mutableStateOf(SubScreen.NONE) }
+                var activeModal by remember { mutableStateOf<ActiveHomeworkModal?>(null) }
+                var previewPhotoPath by remember { mutableStateOf<String?>(null) }
+                var startupUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
+
+                LaunchedEffect(openNextHwOnLaunch) {
+                    if (openNextHwOnLaunch) {
+                        openNextHwOnLaunch = false
+                        activeModal = ActiveHomeworkModal.NextLessonModal(LocalDate.now())
+                    }
+                }
+
+                LaunchedEffect(Unit) {
+                    if (GitHubUpdater.shouldAutoCheck(this@MainActivity)) {
+                        startupUpdate = GitHubUpdater.checkForUpdate(this@MainActivity)
+                    }
+                }
+
+                when (subScreen) {
+                    SubScreen.SCHEDULE_EDITOR -> {
+                        BackHandler { subScreen = SubScreen.NONE }
+                        ScheduleEditorScreen(
+                            allSlots = state.allSlots,
+                            subjectNames = state.subjectNames,
+                            initialDayOfWeek = state.selectedDayOfWeek,
+                            onBack = { subScreen = SubScreen.NONE },
+                            onSaveSlot = diaryViewModel::saveScheduleSlot,
+                            onDeleteSlot = diaryViewModel::deleteScheduleSlot
+                        )
+                    }
+
+                    SubScreen.NOTIFICATION_SETTINGS -> {
+                        BackHandler { subScreen = SubScreen.NONE }
+                        NotificationSettingsScreen(
+                            onBack = { subScreen = SubScreen.NONE }
+                        )
+                    }
+
+                    SubScreen.NONE -> {
+                        MainScreen(
+                            state = state,
+                            onPreviousWeek = diaryViewModel::previousWeek,
+                            onNextWeek = diaryViewModel::nextWeek,
+                            onJumpToCurrentWeek = diaryViewModel::jumpToCurrentWeek,
+                            onSelectDay = diaryViewModel::selectDay,
+                            onOpenScheduleEditor = { subScreen = SubScreen.SCHEDULE_EDITOR },
+                            onOpenNotificationSettings = { subScreen = SubScreen.NOTIFICATION_SETTINGS },
+                            onClickScheduledLesson = { lessonUi ->
+                                activeModal = ActiveHomeworkModal.SlotModal(
+                                    date = state.selectedDate,
+                                    lesson = lessonUi,
+                                    existing = lessonUi.homework
+                                )
+                            },
+                            onClickCustomLesson = { entry ->
+                                activeModal = ActiveHomeworkModal.CustomModal(
+                                    date = state.selectedDate,
+                                    existing = entry
+                                )
+                            },
+                            onToggleDone = diaryViewModel::toggleHomeworkDone,
+                            onClickAddCustomLesson = {
+                                activeModal = ActiveHomeworkModal.CustomModal(
+                                    date = state.selectedDate,
+                                    existing = null
+                                )
+                            },
+                            onClickNextLessonHomework = {
+                                activeModal = ActiveHomeworkModal.NextLessonModal(LocalDate.now())
+                            },
+                            onAddMissingOverrideLesson = { num, subj, room, markComplete ->
+                                diaryViewModel.addOverrideLesson(
+                                    date = state.selectedDate,
+                                    lessonNumber = num,
+                                    subjectName = subj,
+                                    room = room,
+                                    markComplete = markComplete
+                                )
+                            },
+                            onApplyPastedSchedule = { rawText ->
+                                diaryViewModel.applyPastedScheduleText(state.selectedDate, rawText)
+                            },
+                            onMarkOverrideComplete = {
+                                diaryViewModel.markOverrideComplete(state.selectedDate)
+                            },
+                            onResetDayOverride = {
+                                diaryViewModel.resetOverrideForDate(state.selectedDate)
+                            },
+                            onPreviewPhoto = { path -> previewPhotoPath = path }
+                        )
+                    }
+                }
+
+                activeModal?.let { modal ->
+                    HomeworkEditorSheet(
+                        modal = modal,
+                        allSubjects = state.subjectNames,
+                        onImportPhotos = diaryViewModel::importPickedPhotos,
+                        onFindUpcomingDates = diaryViewModel::findUpcomingDatesForSubject,
+                        onFindNextLessonTarget = diaryViewModel::findNextLessonTarget,
+                        onMoveHomework = diaryViewModel::moveHomeworkToDate,
+                        onDismiss = { activeModal = null },
+                        onSaveSlot = diaryViewModel::saveSlotHomework,
+                        onSaveCustom = diaryViewModel::saveCustomHomework,
+                        onSaveNextLesson = diaryViewModel::saveNextLessonHomework,
+                        onDeleteEntry = diaryViewModel::deleteHomework,
+                        onPreviewPhoto = { path -> previewPhotoPath = path }
+                    )
+                }
+
+                previewPhotoPath?.let { path ->
+                    FullscreenPhotoDialog(
+                        photoPath = path,
+                        onDismiss = { previewPhotoPath = null }
+                    )
+                }
+
+                startupUpdate?.let { upd ->
+                    UpdateAvailableDialog(
+                        update = upd,
+                        onDismiss = { startupUpdate = null }
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntentExtras(intent)
+    }
+
+    private fun handleIntentExtras(intent: Intent?) {
+        val dateStr = intent?.getStringExtra(NotificationFeedbackHelper.EXTRA_OPEN_DATE)
+        if (!dateStr.isNullOrBlank()) {
+            runCatching { LocalDate.parse(dateStr) }.getOrNull()?.let { target ->
+                diaryViewModel.jumpToDate(target)
+            }
+        }
+        if (intent?.getBooleanExtra(ActiveHomeworkWidgetProvider.EXTRA_OPEN_NEXT_HW, false) == true) {
+            openNextHwOnLaunch = true
+        }
+    }
+}

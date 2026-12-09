@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">dnevnik</string>
+    <string name="widget_day_desc">Уроки дня и ДЗ</string>
+    <string name="widget_next_desc">Текущий и следующий урок</string>
+    <string name="widget_hw_desc">Список активного ДЗ</string>
+</resources>

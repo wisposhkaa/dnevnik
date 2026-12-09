@@ -1,0 +1,22 @@
+# Android / Gradle
+.gradle/
+local.properties
+app/build/
+build/
+captures/
+*.iml
+.idea/
+*.jks
+*.keystore
+
+# Windows Desktop Widget
+desktop/DnevnikWidget/bin/
+desktop/DnevnikWidget/obj/
+desktop/dist/
+*.user
+
+# OS / Misc
+.DS_Store
+Thumbs.db
+*.jpg
+*.png

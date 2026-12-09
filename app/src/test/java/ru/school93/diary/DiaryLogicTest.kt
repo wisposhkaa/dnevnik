@@ -1,0 +1,103 @@
+package ru.school93.diary
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import ru.school93.diary.data.HomeworkEntryEntity
+import ru.school93.diary.data.ScheduleSeed
+import ru.school93.diary.updates.GitHubUpdater
+import java.time.LocalDate
+
+class DiaryLogicTest {
+
+    @Test
+    fun autocompleteSuggestsLiteratureOnPrefixLi() {
+        val matches = ScheduleSeed.filterSubjectSuggestions(ScheduleSeed.builtInSubjects, "ли")
+        assertTrue(matches.isNotEmpty())
+        assertEquals("Литература", matches.first())
+    }
+
+    @Test
+    fun autocompleteRanksPrefixBeforeSubstring() {
+        val subjects = listOf("Физическая культура", "География", "Физика")
+        val matches = ScheduleSeed.filterSubjectSuggestions(subjects, "фи")
+        assertEquals(listOf("Физика", "Физическая культура", "География"), matches)
+    }
+
+    @Test
+    fun autocompleteAllowsUnmatchedCustomSubject() {
+        val matches = ScheduleSeed.filterSubjectSuggestions(ScheduleSeed.builtInSubjects, "Астрономия")
+        assertTrue(matches.isEmpty())
+    }
+
+    @Test
+    fun formatRoomUsesDashWhenMissing() {
+        assertEquals("каб. —", ScheduleSeed.formatRoom(ScheduleSeed.NO_ROOM))
+        assertEquals("каб. —", ScheduleSeed.formatRoom(""))
+        assertEquals("каб. 401", ScheduleSeed.formatRoom("401"))
+        assertEquals("спорт. зал №1", ScheduleSeed.formatRoom("спорт. зал №1"))
+    }
+
+    @Test
+    fun sundayDefaultsToNextMonday() {
+        val monday = LocalDate.of(2026, 12, 7)
+        val sundayBefore = LocalDate.of(2026, 12, 6)
+        assertEquals(monday, ScheduleSeed.referenceWeekMonday(sundayBefore))
+    }
+
+    @Test
+    fun tuesdayUsesShiftedBellScheduleWithoutZeroLesson() {
+        assertTrue(!ScheduleSeed.tuesdayBellSchedule.containsKey(0))
+        assertTrue(ScheduleSeed.builtInSubjects.contains("Классный час"))
+        assertEquals("08:40" to "09:20", ScheduleSeed.defaultTimeFor(1, dayOfWeek = 2))
+        assertEquals("13:00" to "13:40", ScheduleSeed.defaultTimeFor(6, dayOfWeek = 2))
+        assertEquals("08:00" to "08:40", ScheduleSeed.defaultTimeFor(1, dayOfWeek = 1))
+        assertEquals("13:15" to "13:55", ScheduleSeed.defaultTimeFor(7, dayOfWeek = 1))
+    }
+
+    @Test
+    fun seedMatches9ASubgroupsAndMissingRooms() {
+        val slots = ScheduleSeed.initialScheduleSlots
+        assertEquals(38, slots.size)
+
+        val mon6 = slots.first { it.dayOfWeek == 1 && it.lessonNumber == 6 }
+        assertEquals("Методы решения задач по математике", mon6.subjectName)
+        assertEquals(ScheduleSeed.NO_ROOM, mon6.room)
+
+        val tue1 = slots.first { it.dayOfWeek == 2 && it.lessonNumber == 1 }
+        assertEquals("Труд (технология)", tue1.subjectName)
+        assertEquals("107 (маст.)", tue1.room)
+        assertEquals("08:40", tue1.startTime)
+
+        val wed5 = slots.first { it.dayOfWeek == 3 && it.lessonNumber == 5 }
+        assertEquals("Информатика", wed5.subjectName)
+        assertEquals("312", wed5.room)
+
+        val wed6 = slots.first { it.dayOfWeek == 3 && it.lessonNumber == 6 }
+        assertEquals("Английский язык", wed6.subjectName)
+        assertEquals("403", wed6.room)
+    }
+
+    @Test
+    fun photoSerializationRoundTripsCleanly() {
+        val paths = listOf("/data/user/0/app/files/hw_1.jpg", "/data/user/0/app/files/hw_2.jpg")
+        val serialized = HomeworkEntryEntity.serializePhotos(paths)
+        val entity = HomeworkEntryEntity(
+            date = "2026-12-07",
+            scheduleSlotId = null,
+            subjectName = "Литература",
+            text = "Стр. 10",
+            photoPathsSerialized = serialized
+        )
+        assertEquals(paths, entity.photoPaths())
+    }
+
+    @Test
+    fun githubUpdaterComparesSemanticVersionsCorrectly() {
+        assertTrue(GitHubUpdater.isRemoteNewer("1.3", "1.2"))
+        assertTrue(GitHubUpdater.isRemoteNewer("v2.0.0", "1.9.5"))
+        assertFalse(GitHubUpdater.isRemoteNewer("1.2", "1.2"))
+        assertFalse(GitHubUpdater.isRemoteNewer("1.1.9", "1.2"))
+    }
+}
