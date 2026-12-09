@@ -21,6 +21,7 @@ public sealed class HomeworkDialog : Window
         Width = 340;
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Topmost = true;
         Background = new SolidColorBrush(MediaColor.FromRgb(15, 17, 23));
         Foreground = new SolidColorBrush(MediaColor.FromRgb(244, 245, 247));
         ResizeMode = ResizeMode.NoResize;
@@ -139,6 +140,7 @@ public sealed class ConnectionDialog : Window
         Width = 330;
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Topmost = true;
         Background = new SolidColorBrush(MediaColor.FromRgb(15, 17, 23));
         Foreground = new SolidColorBrush(MediaColor.FromRgb(244, 245, 247));
         ResizeMode = ResizeMode.NoResize;
