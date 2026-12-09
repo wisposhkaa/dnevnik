@@ -29,29 +29,13 @@ enum class InstallLaunchResult {
 
 object GitHubUpdater {
     private const val PREFS = "dnevnik_updates"
-    private const val KEY_REPO = "github_repo"
     private const val KEY_LAST_CHECK = "last_check_ms"
 
-    fun getConfiguredRepo(context: Context): String {
-        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_REPO, null)
-            ?.trim()
-        if (!saved.isNullOrEmpty()) return saved
-        return BuildConfig.GITHUB_REPO.trim()
-    }
+    fun getConfiguredRepo(@Suppress("UNUSED_PARAMETER") context: Context): String =
+        BuildConfig.GITHUB_REPO.trim()
 
-    fun setConfiguredRepo(context: Context, repo: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_REPO, repo.trim().removePrefix("https://github.com/").trim('/'))
-            .apply()
-    }
-
-    fun shouldAutoCheck(context: Context): Boolean {
-        if (getConfiguredRepo(context).isBlank()) return false
-        val last = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_LAST_CHECK, 0L)
-        return (System.currentTimeMillis() - last) > 6L * 60 * 60 * 1000
-    }
+    fun shouldAutoCheck(context: Context): Boolean =
+        getConfiguredRepo(context).isNotBlank()
 
     suspend fun checkForUpdate(context: Context, markChecked: Boolean = true): AvailableUpdate? =
         withContext(Dispatchers.IO) {

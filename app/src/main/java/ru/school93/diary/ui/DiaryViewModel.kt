@@ -81,11 +81,16 @@ class DiaryViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = db.diaryDao()
 
     private val today: LocalDate = LocalDate.now()
+    private val defaultTargetDate: LocalDate = today.plusDays(1).let { d ->
+        if (d.dayOfWeek == DayOfWeek.SUNDAY) d.plusDays(1) else d
+    }
     private val referenceMonday: LocalDate = ScheduleSeed.referenceWeekMonday(today)
 
-    private val weekOffset = MutableStateFlow(0L)
+    private val weekOffset = MutableStateFlow(
+        ChronoUnit.WEEKS.between(referenceMonday, ScheduleSeed.referenceWeekMonday(defaultTargetDate))
+    )
     private val selectedDayOfWeek = MutableStateFlow(
-        if (today.dayOfWeek == DayOfWeek.SUNDAY) 1 else today.dayOfWeek.value.coerceIn(1, 6)
+        defaultTargetDate.dayOfWeek.value.coerceIn(1, 6)
     )
 
     init {
@@ -242,9 +247,14 @@ class DiaryViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun jumpToCurrentWeek() {
-        weekOffset.value = 0L
-        selectedDayOfWeek.value =
-            if (today.dayOfWeek == DayOfWeek.SUNDAY) 1 else today.dayOfWeek.value.coerceIn(1, 6)
+        val tomorrow = LocalDate.now().plusDays(1).let { d ->
+            if (d.dayOfWeek == DayOfWeek.SUNDAY) d.plusDays(1) else d
+        }
+        weekOffset.value = ChronoUnit.WEEKS.between(
+            referenceMonday,
+            ScheduleSeed.referenceWeekMonday(tomorrow)
+        )
+        selectedDayOfWeek.value = tomorrow.dayOfWeek.value.coerceIn(1, 6)
     }
 
     fun jumpToDate(date: LocalDate) {

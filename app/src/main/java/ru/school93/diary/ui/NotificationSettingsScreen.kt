@@ -109,9 +109,6 @@ fun NotificationSettingsScreen(
     var hasWifi by remember {
         mutableStateOf(WifiSyncPrefs.isWifiConnected(context))
     }
-    var repoText by remember {
-        mutableStateOf(GitHubUpdater.getConfiguredRepo(context))
-    }
     var updateCheckMessage by remember { mutableStateOf<String?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
@@ -193,7 +190,7 @@ fun NotificationSettingsScreen(
                         )
                     }
                     Text(
-                        text = "Позволяет читать пуши из SelfMax и автоматически обновлять расписание. На Android 13+, если переключатель серый: Настройки → Приложения → dnevnik → ⋮ → Разрешить ограниченные настройки.",
+                        text = "Позволяет читать пуши выбранного приложения и автоматически обновлять расписание. На Android 13+, если переключатель серый: Настройки → Приложения → dnevnik → ⋮ → Разрешить ограниченные настройки.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -234,7 +231,7 @@ fun NotificationSettingsScreen(
             // 3. Monitored app selector
             SettingsCard {
                 Text(
-                    text = "Отслеживаемое приложение (SelfMax)",
+                    text = "Выбор приложения для отслеживания пушей",
                     style = MaterialTheme.typography.titleMedium
                 )
                 if (selectedPkg != null) {
@@ -360,25 +357,19 @@ fun NotificationSettingsScreen(
                 )
             }
 
-            // 6. GitHub updates
+            // 6. GitHub updates (fixed repository, checked automatically on every launch)
             SettingsCard {
                 Text(
                     text = "Обновления (v${BuildConfig.VERSION_NAME})",
                     style = MaterialTheme.typography.titleMedium
                 )
-                OutlinedTextField(
-                    value = repoText,
-                    onValueChange = {
-                        repoText = it
-                        GitHubUpdater.setConfiguredRepo(context, it)
-                    },
-                    label = { Text("GitHub репозиторий") },
-                    placeholder = { Text("wisposhkaa/dnevnik") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                Text(
+                    text = "Проверка выполняется автоматически при каждом входе в приложение (${BuildConfig.GITHUB_REPO}).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Button(
-                    enabled = !checkingUpdate && repoText.contains('/'),
+                    enabled = !checkingUpdate,
                     onClick = {
                         checkingUpdate = true
                         updateCheckMessage = null
@@ -470,15 +461,7 @@ private fun AppPickerDialog(
                 InstalledAppItem(label = label, packageName = pkg)
             }
             .distinctBy { it.packageName }
-            .sortedWith(
-                compareBy<InstalledAppItem>(
-                    { item ->
-                        val l = (item.label + " " + item.packageName).lowercase()
-                        if (l.contains("selfmax") || l.contains("max") || l.contains("oneme")) 0 else 1
-                    },
-                    { it.label.lowercase() }
-                )
-            )
+            .sortedBy { it.label.lowercase() }
     }
 
     val filtered = remember(allApps, search) {
@@ -497,7 +480,7 @@ private fun AppPickerDialog(
                 OutlinedTextField(
                     value = search,
                     onValueChange = { search = it },
-                    label = { Text("Поиск (SelfMax, MAX...)") },
+                    label = { Text("Поиск приложения") },
                     singleLine = true,
                     trailingIcon = {
                         if (search.isNotEmpty()) {

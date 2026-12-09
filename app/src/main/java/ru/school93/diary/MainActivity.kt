@@ -14,12 +14,18 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.launch
 import ru.school93.diary.notifications.NotificationFeedbackHelper
 import ru.school93.diary.sync.WifiSyncPrefs
 import ru.school93.diary.sync.WifiSyncService
@@ -64,6 +70,8 @@ class MainActivity : ComponentActivity() {
                 var activeModal by remember { mutableStateOf<ActiveHomeworkModal?>(null) }
                 var previewPhotoPath by remember { mutableStateOf<String?>(null) }
                 var startupUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
+                val lifecycleOwner = LocalLifecycleOwner.current
+                val updateScope = rememberCoroutineScope()
 
                 LaunchedEffect(openNextHwOnLaunch) {
                     if (openNextHwOnLaunch) {
@@ -72,10 +80,16 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(Unit) {
-                    if (GitHubUpdater.shouldAutoCheck(this@MainActivity)) {
-                        startupUpdate = GitHubUpdater.checkForUpdate(this@MainActivity)
+                DisposableEffect(lifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_START && GitHubUpdater.shouldAutoCheck(this@MainActivity)) {
+                            updateScope.launch {
+                                startupUpdate = GitHubUpdater.checkForUpdate(this@MainActivity)
+                            }
+                        }
                     }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
 
                 AnimatedContent(

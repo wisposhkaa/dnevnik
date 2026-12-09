@@ -69,8 +69,7 @@ object WidgetDataLoader {
         val now = LocalTime.now()
 
         val manual = getManualDayMode(context, appWidgetId)
-        val autoTomorrow = shouldAutoShowTomorrow(dao, today, now)
-        val useTomorrow = manual ?: autoTomorrow
+        val useTomorrow = manual ?: true
 
         val targetDate = resolveDayDate(today, useTomorrow)
         val knownSubjects = dao.getAllSubjectsSync().map { it.name }
@@ -148,7 +147,7 @@ object WidgetDataLoader {
             )
         } else {
             WidgetNextLessonSnapshot(
-                statusText = "На сегодня уроки закончились",
+                statusText = "Уроки на сегодня закончились",
                 subjectName = "Свободно",
                 metaText = "Нажми, чтобы открыть дневник",
                 homeworkText = null,
@@ -175,22 +174,6 @@ object WidgetDataLoader {
                     photoCount = it.photoPaths().size
                 )
             }
-    }
-
-    private suspend fun shouldAutoShowTomorrow(
-        dao: ru.school93.diary.data.DiaryDao,
-        today: LocalDate,
-        now: LocalTime
-    ): Boolean {
-        if (today.dayOfWeek == DayOfWeek.SUNDAY) return true
-        val ov = dao.getOverridesForDateSync(today.toString())
-        val lastEndStr = if (ov.isNotEmpty()) {
-            ov.maxByOrNull { it.lessonNumber }?.endTime
-        } else {
-            dao.getScheduleSlotsForDaySync(today.dayOfWeek.value).maxByOrNull { it.lessonNumber }?.endTime
-        }
-        val lastEnd = lastEndStr?.let(::parseTimeOrNull) ?: LocalTime.of(14, 30)
-        return now.isAfter(lastEnd)
     }
 
     private fun resolveDayDate(today: LocalDate, useTomorrow: Boolean): LocalDate {

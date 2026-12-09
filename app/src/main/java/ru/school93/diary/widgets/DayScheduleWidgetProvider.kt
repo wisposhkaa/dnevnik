@@ -64,11 +64,11 @@ class DayScheduleWidgetProvider : AppWidgetProvider() {
         val views = RemoteViews(context.packageName, R.layout.widget_day_schedule)
 
         val ru = Locale("ru")
-        val prefix = if (snapshot.isTomorrowMode) "Завтра" else "Сегодня"
+        val prefix = if (snapshot.isTomorrowMode) "Завтра" else "Текущий"
         val dateLabel = snapshot.date.format(DateTimeFormatter.ofPattern("EEE, d MMM", ru))
         val warn = if (snapshot.isIncomplete) " (!)" else ""
         views.setTextViewText(R.id.widget_day_title, "$prefix • $dateLabel$warn")
-        views.setTextViewText(R.id.widget_day_toggle, if (snapshot.isTomorrowMode) "Сегодня" else "Завтра")
+        views.setTextViewText(R.id.widget_day_toggle, if (snapshot.isTomorrowMode) "Текущий" else "Завтра")
 
         val toggleIntent = Intent(context, DayScheduleWidgetProvider::class.java).apply {
             action = ACTION_TOGGLE_DAY

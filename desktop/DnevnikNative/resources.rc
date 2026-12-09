@@ -1,0 +1,7 @@
+#include <windows.h>
+
+1 24 "app.manifest"
+101 RCDATA "..\\DnevnikWidget\\Fonts\\manrope_regular.ttf"
+102 RCDATA "..\\DnevnikWidget\\Fonts\\manrope_medium.ttf"
+103 RCDATA "..\\DnevnikWidget\\Fonts\\manrope_semibold.ttf"
+104 RCDATA "..\\DnevnikWidget\\Fonts\\manrope_bold.ttf"

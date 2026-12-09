@@ -121,6 +121,9 @@ fun MainScreen(
         formatWeekRange(state.weekMonday)
     }
     val today = remember { LocalDate.now() }
+    val tomorrowTargetDate = remember(today) {
+        today.plusDays(1).let { d -> if (d.dayOfWeek == java.time.DayOfWeek.SUNDAY) d.plusDays(1) else d }
+    }
     val nowTime = remember(state.selectedDate) { LocalTime.now() }
 
     Scaffold(
@@ -243,7 +246,7 @@ fun MainScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             AnimatedVisibility(
-                                visible = pageState.weekOffset != 0L,
+                                visible = pageState.selectedDate != tomorrowTargetDate,
                                 enter = fadeIn(tween(180)) + expandVertically(tween(180)),
                                 exit = fadeOut(tween(150)) + shrinkVertically(tween(150))
                             ) {
@@ -265,7 +268,7 @@ fun MainScreen(
                                         )
                                         Spacer(Modifier.width(4.dp))
                                         Text(
-                                            text = "Сегодня",
+                                            text = "Завтра",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.primary
                                         )
@@ -463,13 +466,13 @@ private fun IncompleteScheduleBanner(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Уведомление SelfMax обрезалось",
+                    text = "Уведомление обрезалось",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onErrorContainer
                 )
             }
             Text(
-                text = "Скопируй сообщение в SelfMax и вставь целиком, либо допиши уроки по одному.",
+                text = "Скопируй сообщение из уведомлений и вставь целиком, либо допиши уроки по одному.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onErrorContainer
             )
@@ -539,7 +542,7 @@ private fun PasteScheduleDialog(
                         rawText = it
                         parseError = false
                     },
-                    label = { Text("Текст сообщения из SelfMax") },
+                    label = { Text("Текст сообщения с расписанием") },
                     placeholder = { Text("1. Русский\n2. Литература\n3. ...") },
                     minLines = 5,
                     maxLines = 9,
