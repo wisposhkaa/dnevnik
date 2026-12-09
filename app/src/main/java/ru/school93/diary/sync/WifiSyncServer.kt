@@ -2,11 +2,15 @@ package ru.school93.diary.sync
 
 import android.content.Context
 import android.os.Build
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.school93.diary.BuildConfig
@@ -87,7 +91,7 @@ class WifiSyncServer(private val context: Context) {
     }
 
     private suspend fun handleClient(socket: Socket) {
-        socket.soTimeout = 10_000
+        socket.soTimeout = 30_000
         val input = BufferedInputStream(socket.getInputStream())
         val output = socket.getOutputStream()
 
@@ -158,6 +162,33 @@ class WifiSyncServer(private val context: Context) {
         val dao = db.diaryDao()
 
         when {
+            method == "GET" && path == "/api/wait" -> {
+                socket.inetAddress?.hostAddress?.let { pcIp ->
+                    WifiSyncPrefs.setLastPcIp(context, pcIp)
+                    WifiSyncService.onPcConnected(context, pcIp)
+                }
+                val since = query["since"]?.toLongOrNull() ?: 0L
+                val cur = changeSeq.get()
+                if (cur > since) {
+                    writeJson(output, 200, "OK", JSONObject().put("version", cur).put("changed", true))
+                    return
+                }
+                val waiter = CompletableDeferred<Long>()
+                waiters.add(waiter)
+                try {
+                    val updated = withTimeoutOrNull(20_000L) { waiter.await() }
+                    val finalVer = updated ?: changeSeq.get()
+                    writeJson(
+                        output,
+                        200,
+                        "OK",
+                        JSONObject().put("version", finalVer).put("changed", updated != null || finalVer > since)
+                    )
+                } finally {
+                    waiters.remove(waiter)
+                }
+            }
+
             method == "GET" && path == "/api/state" -> {
                 socket.inetAddress?.hostAddress?.let { pcIp ->
                     WifiSyncPrefs.setLastPcIp(context, pcIp)
@@ -241,6 +272,7 @@ class WifiSyncServer(private val context: Context) {
                     put("today", today.toString())
                     put("device", Build.MODEL)
                     put("version", BuildConfig.VERSION_NAME)
+                    put("syncVersion", changeSeq.get())
                     put("subjects", subjArr)
                     put("baseSchedule", slotsArr)
                     put("overrides", ovSlotsArr)
@@ -425,6 +457,9 @@ class WifiSyncServer(private val context: Context) {
         const val DISCOVERY_PORT = 8766
         const val PC_PUSH_PORT = 8767
 
+        private val changeSeq = AtomicLong(1L)
+        private val waiters = CopyOnWriteArrayList<CompletableDeferred<Long>>()
+
         @Volatile
         private var sharedInstance: WifiSyncServer? = null
 
@@ -442,6 +477,10 @@ class WifiSyncServer(private val context: Context) {
         }
 
         fun notifyPcDataChangedAsync(context: Context) {
+            val nextVer = changeSeq.incrementAndGet()
+            for (w in waiters) {
+                w.complete(nextVer)
+            }
             if (!WifiSyncPrefs.isSyncEnabled(context)) return
             val appCtx = context.applicationContext
             CoroutineScope(Dispatchers.IO).launch {

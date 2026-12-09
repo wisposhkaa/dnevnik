@@ -54,6 +54,10 @@ class AppController {
     std::atomic<bool> pushAlive_{ true };
     SOCKET pushSock_ = INVALID_SOCKET;
     std::thread pushThread_;
+    std::thread longPollThread_;
+    std::atomic<HINTERNET> longPollReq_{ nullptr };
+    std::atomic<int64_t> knownPhoneVer_{ 0 };
+    std::mutex cfgSyncMtx_;
 
     // Animation & interaction state
     int widgetCols_ = 1;
@@ -242,6 +246,33 @@ class AppController {
         int newPort = 8765;
         std::wstring status;
     };
+
+    void run_long_poll_loop() {
+        while (pushAlive_.load()) {
+            std::string ip, pin;
+            int port = 8765;
+            {
+                std::lock_guard<std::mutex> lk(cfgSyncMtx_);
+                ip = config_.LastKnownIp;
+                pin = config_.Pin;
+                port = config_.Port;
+            }
+            if (ip.empty() || pin.empty()) {
+                Sleep(1000);
+                continue;
+            }
+            auto res = NetClient::wait_for_change(ip, port, pin, knownPhoneVer_.load(), longPollReq_);
+            if (!pushAlive_.load()) break;
+            if (res.status == 200) {
+                if (res.changed || res.version > knownPhoneVer_.load()) {
+                    knownPhoneVer_.store(res.version);
+                    PostMessageW(widgetHwnd_, WM_APP_PHONE_PUSH, 0, 0);
+                }
+            } else {
+                Sleep(2000);
+            }
+        }
+    }
 
     void trigger_sync() {
         if (syncBusy_.exchange(true)) return;
@@ -433,14 +464,18 @@ class AppController {
         modalActive_ = true; mouseHook_.set_modal(true);
         ConnectionDialog dlg(d2d_, config_.Pin);
         if (dlg.run_modal()) {
-            config_.Pin = dlg.pinResult;
-            if (!dlg.discoveredIp.empty()) {
-                config_.LastKnownIp = dlg.discoveredIp;
-                config_.Port = dlg.discoveredPort;
-            } else {
-                config_.LastKnownIp.clear();
+            {
+                std::lock_guard<std::mutex> lk(cfgSyncMtx_);
+                config_.Pin = dlg.pinResult;
+                if (!dlg.discoveredIp.empty()) {
+                    config_.LastKnownIp = dlg.discoveredIp;
+                    config_.Port = dlg.discoveredPort;
+                } else {
+                    config_.LastKnownIp.clear();
+                }
             }
             LocalStorage::save_config(config_);
+            if (HINTERNET h = longPollReq_.exchange(nullptr)) WinHttpCloseHandle(h);
             trigger_sync();
         }
         modalActive_ = false; mouseHook_.set_modal(false);
@@ -707,11 +742,15 @@ class AppController {
                     auto* res = reinterpret_cast<AsyncSyncResult*>(lp);
                     syncStatus_ = std::move(res->status);
                     if (res->updateIp) {
-                        config_.LastKnownIp = std::move(res->newIp);
-                        config_.Port = res->newPort;
+                        {
+                            std::lock_guard<std::mutex> lk(cfgSyncMtx_);
+                            config_.LastKnownIp = std::move(res->newIp);
+                            config_.Port = res->newPort;
+                        }
                         LocalStorage::save_config(config_);
                     }
                     if (res->hasState) {
+                        knownPhoneVer_.store(res->state.syncVersion);
                         state_ = std::move(res->state);
                     }
                     delete res;
@@ -726,6 +765,7 @@ class AppController {
             case WM_DESTROY:
                 pushAlive_.store(false);
                 if (pushSock_ != INVALID_SOCKET) { closesocket(pushSock_); pushSock_ = INVALID_SOCKET; }
+                if (HINTERNET h = longPollReq_.exchange(nullptr)) WinHttpCloseHandle(h);
                 mouseHook_.uninstall();
                 if (wallpaperHwnd_) {
                     wallpaperRt_.Reset();
@@ -865,6 +905,7 @@ public:
         SetTimer(widgetHwnd_, TIMER_SYNC, 15000, nullptr);
         SetTimer(widgetHwnd_, TIMER_DESKTOP_KEEP, 400, nullptr);
         pushThread_ = std::thread([this]() { NetClient::run_push_listener(pushAlive_, widgetHwnd_, WM_APP_PHONE_PUSH, pushSock_); });
+        longPollThread_ = std::thread([this]() { run_long_poll_loop(); });
         trigger_sync();
 
         if (config_.Pin.empty()) open_connection_dialog();
@@ -877,7 +918,9 @@ public:
 
         pushAlive_.store(false);
         if (pushSock_ != INVALID_SOCKET) { closesocket(pushSock_); pushSock_ = INVALID_SOCKET; }
+        if (HINTERNET h = longPollReq_.exchange(nullptr)) WinHttpCloseHandle(h);
         if (pushThread_.joinable()) pushThread_.join();
+        if (longPollThread_.joinable()) longPollThread_.join();
 
         if (nid_.hIcon) DestroyIcon(nid_.hIcon);
         WSACleanup();

@@ -441,6 +441,7 @@ struct HomeworkDto {
 };
 
 struct SyncState {
+    int64_t syncVersion = 0;
     std::string today;
     std::string device;
     std::vector<std::string> subjects;
@@ -489,6 +490,7 @@ inline std::optional<SyncState> parse_sync_state(const std::string& json_str) {
     JsonValue root = JsonParser(json_str).parse();
     if (root.type != JsonValue::Object) return std::nullopt;
     SyncState st;
+    st.syncVersion = root.get("syncVersion").i64(0);
     st.today = root.get("today").str();
     st.device = root.get("device").str();
     for (const auto& s : root.get("subjects").arr) {
@@ -1028,6 +1030,50 @@ public:
         std::ostringstream os;
         os << "{\"subjectName\":" << json_quote(subject) << ",\"text\":" << json_quote(text) << "}";
         return winhttp_req(ip, port, L"POST", L"/api/homework/next", pin, os.str(), 3500).status;
+    }
+
+    struct WaitRes { int status = 0; int64_t version = 0; bool changed = false; };
+
+    // Outbound HTTP long-poll: works cleanly through Windows Firewall with <10ms phone->PC latency
+    static WaitRes wait_for_change(const std::string& ip, int port, const std::string& pin, int64_t since,
+                                   std::atomic<HINTERNET>& activeReqHandle) {
+        WaitRes out;
+        HINTERNET ses = WinHttpOpen(L"dnevnik-pc/1.7.1", WINHTTP_ACCESS_TYPE_NO_PROXY, nullptr, nullptr, 0);
+        if (!ses) return out;
+        WinHttpSetTimeouts(ses, 2500, 2500, 2500, 25000);
+        HINTERNET con = WinHttpConnect(ses, to_wide(ip).c_str(), (INTERNET_PORT)port, 0);
+        if (!con) { WinHttpCloseHandle(ses); return out; }
+        std::wstring path = L"/api/wait?since=" + std::to_wstring(since);
+        HINTERNET req = WinHttpOpenRequest(con, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, 0);
+        if (!req) { WinHttpCloseHandle(con); WinHttpCloseHandle(ses); return out; }
+        activeReqHandle.store(req);
+
+        std::wstring hdr = L"X-Sync-Pin: " + to_wide(pin) + L"\r\n";
+        if (WinHttpSendRequest(req, hdr.c_str(), (DWORD)hdr.size(), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+            WinHttpReceiveResponse(req, nullptr)) {
+            DWORD status = 0, stSz = sizeof(status);
+            WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &stSz, nullptr);
+            out.status = (int)status;
+            std::string body;
+            DWORD avail = 0;
+            while (WinHttpQueryDataAvailable(req, &avail) && avail > 0) {
+                std::string chunk(avail, 0);
+                DWORD read = 0;
+                if (WinHttpReadData(req, chunk.data(), avail, &read) && read > 0) body.append(chunk.data(), read);
+                else break;
+            }
+            if (out.status == 200 && !body.empty()) {
+                JsonValue j = JsonParser(body).parse();
+                out.version = j.get("version").i64(since);
+                out.changed = j.get("changed").boolean(false);
+            }
+        }
+        if (activeReqHandle.exchange(nullptr) == req) {
+            WinHttpCloseHandle(req);
+        }
+        WinHttpCloseHandle(con);
+        WinHttpCloseHandle(ses);
+        return out;
     }
 
     // Listens on UDP 8767 for instant phone-to-PC change push ("DNEVNIK_UPDATED")
