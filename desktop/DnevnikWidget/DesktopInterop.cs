@@ -12,6 +12,7 @@ public static class DesktopInterop
     private const int GWL_EXSTYLE = -20;
     private const int GWLP_HWNDPARENT = -8;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
+    private const int WS_EX_NOACTIVATE = 0x08000000;
     private const int WM_WINDOWPOSCHANGING = 0x0046;
     private const int WM_SYSCOMMAND = 0x0112;
     private const int WM_SHOWWINDOW = 0x0018;
@@ -67,6 +68,9 @@ public static class DesktopInterop
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hWnd);
 
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
     private static IntPtr FindDesktopShellHost()
     {
         var progman = FindWindow("Progman", null);
@@ -100,11 +104,10 @@ public static class DesktopInterop
         var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero) return;
 
-        // Hide from Alt+Tab and Taskbar
+        // WS_EX_TOOLWINDOW hides from Alt+Tab & Taskbar; WS_EX_NOACTIVATE prevents Alt+Tab focus-steal flicker
         var exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
-        SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW);
+        SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
 
-        // Set owner to Progman/WorkerW desktop shell host so "Show Desktop" / Win+D does NOT hide or minimize the widget
         var desktopHost = FindDesktopShellHost();
         if (desktopHost != IntPtr.Zero && IntPtr.Size == 8)
         {
@@ -123,14 +126,13 @@ public static class DesktopInterop
             }
             if (msg == WM_SHOWWINDOW && wParam == IntPtr.Zero && shouldStayVisible())
             {
-                // Ignore system hide triggered by Show Desktop
                 handled = true;
                 return IntPtr.Zero;
             }
             if (msg == WM_WINDOWPOSCHANGING && lParam != IntPtr.Zero)
             {
                 var pos = Marshal.PtrToStructure<WINDOWPOS>(lParam);
-                if ((pos.flags & SWP_NOZORDER) == 0)
+                if ((pos.flags & SWP_NOZORDER) == 0 && pos.hwndInsertAfter != HWND_BOTTOM)
                 {
                     pos.hwndInsertAfter = HWND_BOTTOM;
                     Marshal.StructureToPtr(pos, lParam, false);
@@ -140,22 +142,25 @@ public static class DesktopInterop
         });
     }
 
-    public static void EnsureVisibleOnDesktop(Window window, bool userHidWidget)
+    /// <summary>
+    /// Only touches Win32 Z-order/visibility if Windows actually hid or minimized the window (prevents Alt+Tab flicker).
+    /// </summary>
+    public static void RestoreOnlyIfHidden(Window window, bool userHidWidget)
     {
         if (userHidWidget) return;
         var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero) return;
 
-        if (window.WindowState == WindowState.Minimized)
+        if (window.WindowState == WindowState.Minimized || IsIconic(hwnd))
+        {
             window.WindowState = WindowState.Normal;
+            SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            return;
+        }
 
         if (!IsWindowVisible(hwnd))
         {
             SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        }
-        else
-        {
-            SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
     }
 
@@ -188,7 +193,7 @@ public static class DesktopInterop
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(Color.Transparent);
 
-        using var bgBrush = new SolidBrush(Color.FromArgb(255, 11, 13, 17));
+        using var bgBrush = new SolidBrush(Color.FromArgb(255, 22, 23, 27));
         using var path = new GraphicsPath();
         int r = 7;
         path.AddArc(1, 1, r * 2, r * 2, 180, 90);
@@ -198,16 +203,13 @@ public static class DesktopInterop
         path.CloseFigure();
         g.FillPath(bgBrush, path);
 
-        using var pen = new Pen(Color.FromArgb(255, 243, 244, 246), 2.8f)
+        using var pen = new Pen(Color.FromArgb(255, 244, 245, 247), 2.8f)
         {
             StartCap = LineCap.Round,
             EndCap = LineCap.Round
         };
         g.DrawLine(pen, 20, 9, 20, 23);
         g.DrawEllipse(pen, 10, 14, 10, 9);
-
-        using var dotBrush = new SolidBrush(Color.FromArgb(255, 45, 212, 191));
-        g.FillEllipse(dotBrush, 18.5f, 4.5f, 3.5f, 3.5f);
 
         return Icon.FromHandle(bmp.GetHicon());
     }

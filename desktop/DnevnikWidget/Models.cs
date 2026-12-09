@@ -16,6 +16,8 @@ public sealed class WidgetConfig
     public string Pin { get; set; } = "";
     public double Left { get; set; } = -1;
     public double Top { get; set; } = 40;
+    public double Width { get; set; } = 340;
+    public double Height { get; set; } = 480;
 }
 
 public sealed class SyncStateResponse
@@ -80,6 +82,14 @@ public sealed class LessonRowView
     public long? HomeworkId { get; set; }
     public long? ScheduleSlotId { get; set; }
     public string DateStr { get; set; } = "";
+}
+
+public sealed class DayColumnView
+{
+    public string DateTitle { get; set; } = "";
+    public bool IsIncomplete { get; set; }
+    public bool IsEmpty { get; set; }
+    public List<LessonRowView> Lessons { get; set; } = [];
 }
 
 public static class LocalStorage

@@ -85,8 +85,10 @@ class WifiSyncService : Service() {
         const val ACTION_STOP = "ru.school93.diary.ACTION_STOP_WIFI_SYNC"
 
         fun start(context: Context) {
-            val intent = Intent(context, WifiSyncService::class.java)
-            context.startForegroundService(intent)
+            runCatching {
+                val intent = Intent(context, WifiSyncService::class.java)
+                context.startForegroundService(intent)
+            }
         }
 
         fun stop(context: Context) {

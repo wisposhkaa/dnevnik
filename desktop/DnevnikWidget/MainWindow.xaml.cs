@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -19,6 +21,8 @@ public partial class MainWindow : Window
     private Forms.ToolStripMenuItem? _autoStartMenuItem;
     private bool _userHidWidget;
     private bool _syncInProgress;
+    private int _visibleCols = 1;
+    private int _visibleRows = 1;
 
     public MainWindow()
     {
@@ -30,22 +34,27 @@ public partial class MainWindow : Window
         if (today.DayOfWeek == DayOfWeek.Sunday) today = today.AddDays(1);
         _selectedDate = today;
 
+        Width = _config.Width >= 300 ? _config.Width : 340;
+        Height = _config.Height >= 240 ? _config.Height : 480;
+
         Loaded += MainWindow_Loaded;
         SourceInitialized += MainWindow_SourceInitialized;
-        LocationChanged += (_, _) => SaveWindowPosition();
+        LocationChanged += (_, _) => SaveWindowGeometry();
+        SizeChanged += MainWindow_SizeChanged;
         Closing += MainWindow_Closing;
 
         SetupTrayIcon();
-        RenderSelectedDay();
+        RecomputeGridCapacity();
+        RenderVisibleDays();
 
         _syncTimer.Interval = TimeSpan.FromSeconds(15);
         _syncTimer.Tick += async (_, _) => await SyncAsync();
         _syncTimer.Start();
 
-        _desktopKeepTimer.Interval = TimeSpan.FromMilliseconds(500);
+        _desktopKeepTimer.Interval = TimeSpan.FromMilliseconds(400);
         _desktopKeepTimer.Tick += (_, _) =>
         {
-            DesktopInterop.EnsureVisibleOnDesktop(this, _userHidWidget);
+            DesktopInterop.RestoreOnlyIfHidden(this, _userHidWidget);
         };
         _desktopKeepTimer.Start();
     }
@@ -68,10 +77,21 @@ public partial class MainWindow : Window
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
+        RecomputeGridCapacity();
+        RenderVisibleDays();
         await SyncAsync();
         if (string.IsNullOrWhiteSpace(_config.Pin))
         {
             OpenConnectionDialog();
+        }
+    }
+
+    private void MainWindow_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        SaveWindowGeometry();
+        if (RecomputeGridCapacity())
+        {
+            RenderVisibleDays();
         }
     }
 
@@ -82,12 +102,49 @@ public partial class MainWindow : Window
         _trayIcon?.Dispose();
     }
 
-    private void SaveWindowPosition()
+    private void SaveWindowGeometry()
     {
         if (!IsLoaded) return;
         _config.Left = Left;
         _config.Top = Top;
+        _config.Width = Width;
+        _config.Height = Height;
         LocalStorage.SaveConfig(_config);
+    }
+
+    private bool RecomputeGridCapacity()
+    {
+        double w = ActualWidth > 0 ? ActualWidth : Width;
+        double h = ActualHeight > 0 ? ActualHeight : Height;
+        int newCols = Math.Clamp((int)((w - 20) / 285), 1, 6);
+        int newRows = h >= 760 ? 2 : 1;
+        if (newCols == _visibleCols && newRows == _visibleRows) return false;
+        _visibleCols = newCols;
+        _visibleRows = newRows;
+        return true;
+    }
+
+    private void ApplyUniformGridShape()
+    {
+        var grid = FindVisualChild<UniformGrid>(DaysContainer);
+        if (grid != null)
+        {
+            grid.Columns = _visibleCols;
+            grid.Rows = _visibleRows;
+        }
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        int count = VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T typed) return typed;
+            var nested = FindVisualChild<T>(child);
+            if (nested != null) return nested;
+        }
+        return null;
     }
 
     private void SetupTrayIcon()
@@ -137,7 +194,7 @@ public partial class MainWindow : Window
             {
                 _userHidWidget = false;
                 Show();
-                DesktopInterop.EnsureVisibleOnDesktop(this, false);
+                DesktopInterop.RestoreOnlyIfHidden(this, false);
             }
         });
     }
@@ -146,7 +203,7 @@ public partial class MainWindow : Window
     {
         if (string.IsNullOrWhiteSpace(_config.Pin))
         {
-            SetStatus(false, "нужен код");
+            UpdateTrayTooltip("нужен код");
             return false;
         }
 
@@ -155,7 +212,6 @@ public partial class MainWindow : Window
             return true;
         }
 
-        SetStatus(false, "поиск...");
         var found = await _syncClient.DiscoverPhoneAsync();
         if (found != null)
         {
@@ -175,7 +231,7 @@ public partial class MainWindow : Window
         {
             if (!await EnsurePhoneDiscoveredAsync())
             {
-                SetStatus(false, string.IsNullOrWhiteSpace(_config.Pin) ? "нужен код" : "телефон не найден");
+                UpdateTrayTooltip(string.IsNullOrWhiteSpace(_config.Pin) ? "нужен код" : "телефон не найден");
                 return;
             }
 
@@ -188,17 +244,16 @@ public partial class MainWindow : Window
                 {
                     _state = state;
                     LocalStorage.SaveCachedState(state);
-                    SetStatus(true, "Wi-Fi");
-                    RenderSelectedDay();
+                    UpdateTrayTooltip("синхронизировано");
+                    RenderVisibleDays();
                 }
             }
             catch (UnauthorizedAccessException)
             {
-                SetStatus(false, "неверный код");
+                UpdateTrayTooltip("неверный код");
             }
             catch
             {
-                // IP likely changed (VPN/DHCP) — drop cached IP and re-discover automatically
                 _config.LastKnownIp = null;
                 var found = await _syncClient.DiscoverPhoneAsync();
                 if (found != null)
@@ -211,12 +266,12 @@ public partial class MainWindow : Window
                     {
                         _state = state;
                         LocalStorage.SaveCachedState(state);
-                        SetStatus(true, "Wi-Fi");
-                        RenderSelectedDay();
+                        UpdateTrayTooltip("синхронизировано");
+                        RenderVisibleDays();
                         return;
                     }
                 }
-                SetStatus(false, "офлайн");
+                UpdateTrayTooltip("офлайн");
             }
         }
         finally
@@ -225,36 +280,53 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SetStatus(bool online, string label)
+    private void UpdateTrayTooltip(string status)
     {
-        StatusDot.Fill = new SolidColorBrush(online
-            ? System.Windows.Media.Color.FromRgb(45, 212, 191)
-            : System.Windows.Media.Color.FromRgb(156, 163, 175));
-        StatusLabel.Text = $"  •  {label}";
+        if (_trayIcon != null)
+        {
+            _trayIcon.Text = $"dnevnik • {status}";
+        }
     }
 
-    private void RenderSelectedDay()
+    private void RenderVisibleDays()
     {
-        var ru = CultureInfo.GetCultureInfo("ru-RU");
-        var dayText = _selectedDate.ToString("dddd, d MMM", ru);
-        DayHeaderText.Text = char.ToUpper(dayText[0], ru) + dayText[1..];
-
         if (_state == null)
         {
-            LessonsList.ItemsSource = Array.Empty<LessonRowView>();
+            DaysContainer.ItemsSource = Array.Empty<DayColumnView>();
             EmptyStateText.Visibility = Visibility.Visible;
-            IncompleteBanner.Visibility = Visibility.Collapsed;
             return;
         }
 
+        EmptyStateText.Visibility = Visibility.Collapsed;
+        int totalDays = Math.Clamp(_visibleCols * _visibleRows, 1, 6);
+        var columns = new List<DayColumnView>();
+        var cursor = _selectedDate;
+
+        for (int i = 0; i < totalDays; i++)
+        {
+            while (cursor.DayOfWeek == DayOfWeek.Sunday) cursor = cursor.AddDays(1);
+            columns.Add(BuildDayColumn(cursor));
+            cursor = cursor.AddDays(1);
+        }
+
+        DaysContainer.ItemsSource = columns;
+        Dispatcher.BeginInvoke(ApplyUniformGridShape, DispatcherPriority.Loaded);
+    }
+
+    private DayColumnView BuildDayColumn(DateOnly date)
+    {
+        var ru = CultureInfo.GetCultureInfo("ru-RU");
+        var dayText = date.ToString("dddd, d MMM", ru);
+        var title = char.ToUpper(dayText[0], ru) + dayText[1..];
+
         var today = DateOnly.FromDateTime(DateTime.Today);
         var nowTime = TimeOnly.FromDateTime(DateTime.Now);
-        var dateStr = _selectedDate.ToString("yyyy-MM-dd");
-        var dow = _selectedDate.DayOfWeek == DayOfWeek.Sunday ? 1 : (int)_selectedDate.DayOfWeek;
-        var dayMeta = _state.OverrideMeta.FirstOrDefault(m => m.Date == dateStr);
+        var dateStr = date.ToString("yyyy-MM-dd");
+        var dow = date.DayOfWeek == DayOfWeek.Sunday ? 1 : (int)date.DayOfWeek;
+
+        var dayMeta = _state!.OverrideMeta.FirstOrDefault(m => m.Date == dateStr);
         var dayOverrides = _state.Overrides.Where(o => o.Date == dateStr).OrderBy(o => o.LessonNumber).ToList();
         var isOverridden = dayMeta != null || dayOverrides.Count > 0;
-        IncompleteBanner.Visibility = dayMeta?.IsIncomplete == true ? Visibility.Visible : Visibility.Collapsed;
 
         var remainingHw = _state.Homework.Where(h => h.Date == dateStr).ToList();
         var rows = new List<LessonRowView>();
@@ -264,7 +336,7 @@ public partial class MainWindow : Window
             foreach (var ov in dayOverrides)
             {
                 var hw = PopMatchingHw(remainingHw, null, ov.SubjectName);
-                rows.Add(BuildRow($"{ov.LessonNumber}.", ov.SubjectName, ov.StartTime, ov.EndTime, ov.Room, hw, null, dateStr, _selectedDate == today, nowTime));
+                rows.Add(BuildRow($"{ov.LessonNumber}.", ov.SubjectName, ov.StartTime, ov.EndTime, ov.Room, hw, null, dateStr, date == today, nowTime));
             }
         }
         else
@@ -273,7 +345,7 @@ public partial class MainWindow : Window
             foreach (var s in baseSlots)
             {
                 var hw = PopMatchingHw(remainingHw, s.Id, s.SubjectName);
-                rows.Add(BuildRow($"{s.LessonNumber}.", s.SubjectName, s.StartTime, s.EndTime, s.Room, hw, s.Id, dateStr, _selectedDate == today, nowTime));
+                rows.Add(BuildRow($"{s.LessonNumber}.", s.SubjectName, s.StartTime, s.EndTime, s.Room, hw, s.Id, dateStr, date == today, nowTime));
             }
         }
 
@@ -293,8 +365,13 @@ public partial class MainWindow : Window
             });
         }
 
-        LessonsList.ItemsSource = rows;
-        EmptyStateText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        return new DayColumnView
+        {
+            DateTitle = title,
+            IsIncomplete = dayMeta?.IsIncomplete == true,
+            IsEmpty = rows.Count == 0,
+            Lessons = rows
+        };
     }
 
     private static LessonRowView BuildRow(
@@ -373,27 +450,23 @@ public partial class MainWindow : Window
     {
         _selectedDate = _selectedDate.AddDays(-1);
         if (_selectedDate.DayOfWeek == DayOfWeek.Sunday) _selectedDate = _selectedDate.AddDays(-1);
-        RenderSelectedDay();
+        RenderVisibleDays();
     }
 
     private void NextDay_Click(object sender, RoutedEventArgs e)
     {
         _selectedDate = _selectedDate.AddDays(1);
         if (_selectedDate.DayOfWeek == DayOfWeek.Sunday) _selectedDate = _selectedDate.AddDays(1);
-        RenderSelectedDay();
+        RenderVisibleDays();
     }
 
     private void DayHeaderText_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        e.Handled = true;
         var today = DateOnly.FromDateTime(DateTime.Today);
         if (today.DayOfWeek == DayOfWeek.Sunday) today = today.AddDays(1);
         _selectedDate = today;
-        RenderSelectedDay();
-    }
-
-    private async void SyncButton_Click(object sender, RoutedEventArgs e)
-    {
-        await SyncAsync();
+        RenderVisibleDays();
     }
 
     private async void HomeworkCheckBox_Click(object sender, RoutedEventArgs e)
@@ -434,7 +507,7 @@ public partial class MainWindow : Window
                 }
                 catch { }
             }
-            DesktopInterop.EnsureVisibleOnDesktop(this, _userHidWidget);
+            DesktopInterop.RestoreOnlyIfHidden(this, _userHidWidget);
         }
     }
 
@@ -458,7 +531,7 @@ public partial class MainWindow : Window
             }
             catch { }
         }
-        DesktopInterop.EnsureVisibleOnDesktop(this, _userHidWidget);
+        DesktopInterop.RestoreOnlyIfHidden(this, _userHidWidget);
     }
 
     private async void OpenConnectionDialog()
@@ -479,6 +552,6 @@ public partial class MainWindow : Window
             LocalStorage.SaveConfig(_config);
             await SyncAsync();
         }
-        DesktopInterop.EnsureVisibleOnDesktop(this, _userHidWidget);
+        DesktopInterop.RestoreOnlyIfHidden(this, _userHidWidget);
     }
 }

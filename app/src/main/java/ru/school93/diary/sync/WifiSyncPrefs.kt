@@ -43,13 +43,12 @@ object WifiSyncPrefs {
         return pin
     }
 
-    fun isWifiConnected(context: Context): Boolean {
+    fun isWifiConnected(context: Context): Boolean = runCatching {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
-        return cm.allNetworks.any { network ->
-            val caps = cm.getNetworkCapabilities(network) ?: return@any false
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-        }
-    }
+        val active = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(active) ?: return false
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }.getOrDefault(false)
 
     fun getLocalWifiIpv4Addresses(): List<String> {
         val result = mutableListOf<String>()

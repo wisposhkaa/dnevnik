@@ -34,7 +34,7 @@
             android:paddingHorizontal="10dp"
             android:paddingVertical="5dp"
             android:text="Завтра"
-            android:textColor="#2DD4BF"
+            android:textColor="#A3C1E0"
             android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
