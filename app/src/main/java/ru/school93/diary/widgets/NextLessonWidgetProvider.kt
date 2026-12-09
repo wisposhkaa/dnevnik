@@ -21,7 +21,16 @@ class NextLessonWidgetProvider : AppWidgetProvider() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val snap = WidgetDataLoader.loadNextLesson(context)
+                val snap = runCatching { WidgetDataLoader.loadNextLesson(context) }.getOrElse {
+                    WidgetNextLessonSnapshot(
+                        statusText = "Расписание",
+                        subjectName = "Открой дневник",
+                        metaText = "Нажми для обновления",
+                        homeworkText = null,
+                        targetDate = java.time.LocalDate.now().plusDays(1),
+                        nextTransitionMillis = null
+                    )
+                }
                 for (widgetId in appWidgetIds) {
                     val views = RemoteViews(context.packageName, R.layout.widget_next_lesson)
                     views.setTextViewText(R.id.widget_next_status, snap.statusText)

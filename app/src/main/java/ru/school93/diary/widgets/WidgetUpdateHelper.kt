@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import ru.school93.diary.R
+import ru.school93.diary.sync.WifiSyncServer
 
 object WidgetUpdateHelper {
     fun refreshAll(context: Context) {
@@ -42,5 +43,7 @@ object WidgetUpdateHelper {
                 }
             )
         }
+
+        WifiSyncServer.notifyPcDataChangedAsync(appContext)
     }
 }

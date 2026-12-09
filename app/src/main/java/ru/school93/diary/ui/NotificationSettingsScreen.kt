@@ -103,6 +103,9 @@ fun NotificationSettingsScreen(
     var wifiEnabled by remember {
         mutableStateOf(WifiSyncPrefs.isSyncEnabled(context))
     }
+    var wifiBgEnabled by remember {
+        mutableStateOf(WifiSyncPrefs.isBackgroundSyncEnabled(context))
+    }
     var syncPin by remember {
         mutableStateOf(WifiSyncPrefs.getOrCreatePin(context))
     }
@@ -127,6 +130,7 @@ fun NotificationSettingsScreen(
                 postGranted = NotificationFeedbackHelper.hasPostNotificationPermission(context)
                 lastStatus = NotificationSettingsPrefs.getLastStatus(context)
                 hasWifi = WifiSyncPrefs.isWifiConnected(context)
+                wifiBgEnabled = WifiSyncPrefs.isBackgroundSyncEnabled(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -306,14 +310,38 @@ fun NotificationSettingsScreen(
                         onCheckedChange = { enabled ->
                             wifiEnabled = enabled
                             WifiSyncPrefs.setSyncEnabled(context, enabled)
-                            if (enabled) {
-                                WifiSyncService.start(context)
-                                hasWifi = WifiSyncPrefs.isWifiConnected(context)
-                            } else {
-                                WifiSyncService.stop(context)
-                            }
+                            WifiSyncService.applySyncMode(context)
+                            if (enabled) hasWifi = WifiSyncPrefs.isWifiConnected(context)
                         }
                     )
+                }
+
+                if (wifiEnabled) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Фоновая работа (с уведомлением)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Без неё синхронизация работает пока открыто приложение",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = wifiBgEnabled,
+                            onCheckedChange = { bg ->
+                                wifiBgEnabled = bg
+                                WifiSyncPrefs.setBackgroundSyncEnabled(context, bg)
+                                WifiSyncService.applySyncMode(context)
+                            }
+                        )
+                    }
                 }
 
                 Surface(
@@ -342,7 +370,7 @@ fun NotificationSettingsScreen(
                         TextButton(
                             onClick = {
                                 syncPin = WifiSyncPrefs.regeneratePin(context)
-                                if (wifiEnabled) WifiSyncService.start(context)
+                                WifiSyncService.applySyncMode(context)
                             }
                         ) {
                             Text("Новый код")

@@ -16,10 +16,10 @@
             android:id="@+id/row_lesson_num"
             android:layout_width="22dp"
             android:layout_height="wrap_content"
+            android:fontFamily="@font/manrope_bold"
             android:text="1."
             android:textColor="#A3C1E0"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textSize="12.5sp" />
 
         <TextView
             android:id="@+id/row_lesson_subject"
@@ -27,19 +27,20 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:ellipsize="end"
+            android:fontFamily="@font/manrope_semibold"
             android:maxLines="1"
             android:text="Алгебра"
-            android:textColor="#F3F4F6"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textColor="#ECEEF2"
+            android:textSize="13sp" />
 
         <TextView
             android:id="@+id/row_lesson_meta"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:fontFamily="@font/manrope_medium"
             android:paddingStart="8dp"
             android:text="08:00 • 404"
-            android:textColor="#9CA3AF"
+            android:textColor="#A7ADB9"
             android:textSize="11sp" />
     </LinearLayout>
 
@@ -48,10 +49,11 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:ellipsize="end"
+        android:fontFamily="@font/manrope_regular"
         android:maxLines="2"
         android:paddingStart="22dp"
         android:paddingTop="3dp"
-        android:textColor="#D1D5DB"
+        android:textColor="#D7E6F5"
         android:textSize="11sp"
         android:visibility="gone" />
 </LinearLayout>

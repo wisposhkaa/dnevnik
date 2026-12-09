@@ -25,16 +25,17 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:ellipsize="end"
+                android:fontFamily="@font/manrope_semibold"
                 android:maxLines="1"
                 android:text="Алгебра"
-                android:textColor="#F3F4F6"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:textColor="#ECEEF2"
+                android:textSize="13sp" />
 
             <TextView
                 android:id="@+id/row_hw_date"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:fontFamily="@font/manrope_medium"
                 android:paddingStart="6dp"
                 android:text="Завтра"
                 android:textColor="#A3C1E0"
@@ -46,9 +47,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
+            android:fontFamily="@font/manrope_regular"
             android:maxLines="2"
             android:paddingTop="2dp"
-            android:textColor="#D1D5DB"
+            android:textColor="#D7E6F5"
             android:textSize="11sp" />
     </LinearLayout>
 
@@ -58,9 +60,9 @@
         android:layout_height="34dp"
         android:layout_marginStart="8dp"
         android:background="@drawable/widget_pill_dark"
+        android:fontFamily="@font/manrope_bold"
         android:gravity="center"
         android:text="OK"
         android:textColor="#99D1B3"
-        android:textSize="11sp"
-        android:textStyle="bold" />
+        android:textSize="11sp" />
 </LinearLayout>

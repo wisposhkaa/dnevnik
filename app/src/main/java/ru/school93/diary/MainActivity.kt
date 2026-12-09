@@ -27,7 +27,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import ru.school93.diary.notifications.NotificationFeedbackHelper
-import ru.school93.diary.sync.WifiSyncPrefs
 import ru.school93.diary.sync.WifiSyncService
 import ru.school93.diary.ui.ActiveHomeworkModal
 import ru.school93.diary.ui.DiaryTheme
@@ -58,9 +57,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         handleIntentExtras(intent)
 
-        if (WifiSyncPrefs.isSyncEnabled(this)) {
-            WifiSyncService.start(this)
-        }
+        WifiSyncService.applySyncMode(this)
 
         setContent {
             DiaryTheme {

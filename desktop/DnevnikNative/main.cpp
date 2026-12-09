@@ -51,6 +51,9 @@ class AppController {
     bool userHidWidget_ = false;
     bool modalActive_ = false;
     std::atomic<bool> syncBusy_{ false };
+    std::atomic<bool> pushAlive_{ true };
+    SOCKET pushSock_ = INVALID_SOCKET;
+    std::thread pushThread_;
 
     // Animation & interaction state
     int widgetCols_ = 1;
@@ -361,11 +364,11 @@ class AppController {
                 redraw_active();
                 break;
             case HitActionKind::CalTomorrow:
-                start_cal_anim(false);
+                // Keep calendar open after picking a day (user rule)
                 select_date(Date::tomorrow_school_day());
                 break;
             case HitActionKind::CalDay:
-                start_cal_anim(false);
+                // Keep calendar open after picking a day (user rule)
                 select_date(hit.date);
                 break;
             case HitActionKind::Colors:
@@ -428,8 +431,8 @@ class AppController {
 
     void open_connection_dialog() {
         modalActive_ = true; mouseHook_.set_modal(true);
-        ConnectionDialog dlg(config_.Pin);
-        if (dlg.run_modal(360, 240, L"Подключение к телефону")) {
+        ConnectionDialog dlg(d2d_, config_.Pin);
+        if (dlg.run_modal()) {
             config_.Pin = dlg.pinResult;
             if (!dlg.discoveredIp.empty()) {
                 config_.LastKnownIp = dlg.discoveredIp;
@@ -447,11 +450,11 @@ class AppController {
     void open_color_dialog() {
         modalActive_ = true; mouseHook_.set_modal(true);
         ThemeSettings saved = config_.Theme;
-        ColorSettingsDialog dlg(config_.Theme, [this](const ThemeSettings& preview) {
+        ColorSettingsDialog dlg(d2d_, config_.Theme, [this](const ThemeSettings& preview) {
             config_.Theme = preview;
             redraw_active();
         });
-        if (dlg.run_modal(390, 485, L"Настройка цветов")) {
+        if (dlg.run_modal()) {
             config_.Theme = dlg.resultTheme;
             LocalStorage::save_config(config_);
         } else {
@@ -464,8 +467,8 @@ class AppController {
     void open_add_next_hw_dialog() {
         if (config_.Pin.empty()) { open_connection_dialog(); return; }
         modalActive_ = true; mouseHook_.set_modal(true);
-        HomeworkDialog dlg("", "", false, true, state_ ? state_->subjects : std::vector<std::string>{});
-        if (dlg.run_modal(380, 290, L"ДЗ на ближайший урок") && !dlg.subjectResult.empty()) {
+        HomeworkDialog dlg(d2d_, "", "", false, true, state_ ? state_->subjects : std::vector<std::string>{});
+        if (dlg.run_modal() && !dlg.subjectResult.empty()) {
             std::string ip = config_.LastKnownIp, pin = config_.Pin;
             int port = config_.Port;
             std::string subj = dlg.subjectResult, txt = dlg.homeworkResult;
@@ -480,13 +483,29 @@ class AppController {
     void open_lesson_dialog(const LessonRowView& row) {
         if (config_.Pin.empty()) { open_connection_dialog(); return; }
         modalActive_ = true; mouseHook_.set_modal(true);
-        HomeworkDialog dlg(row.subjectUtf8, row.rawHwTextUtf8, row.isDone, false, {});
-        if (dlg.run_modal(380, 255, to_wide(row.subjectUtf8))) {
+        HomeworkDialog dlg(d2d_, row.subjectUtf8, row.rawHwTextUtf8, row.isDone, false, {});
+        if (dlg.run_modal()) {
             std::string ip = config_.LastKnownIp, pin = config_.Pin;
             int port = config_.Port;
             bool hasId = row.hasHomeworkId, hasSlot = row.hasSlotId, done = dlg.isDoneResult;
             int64_t id = row.homeworkId, slotId = row.scheduleSlotId;
             std::string ds = row.dateStr, subj = row.subjectUtf8, txt = dlg.homeworkResult;
+            // Optimistic offline cache update if phone disconnected right now
+            if (state_.has_value()) {
+                bool updated = false;
+                for (auto& h : state_->homework) {
+                    if ((hasId && h.id == id) || (h.date == ds && h.subjectName == subj)) {
+                        h.text = txt;
+                        h.isDone = done;
+                        updated = true;
+                        break;
+                    }
+                }
+                if (!updated && !txt.empty()) {
+                    state_->homework.push_back({ 0, ds, hasSlot, slotId, subj, txt, done, 0 });
+                }
+                redraw_active();
+            }
             std::thread([this, ip, port, pin, hasId, id, ds, subj, txt, done, hasSlot, slotId]() {
                 if (!ip.empty()) NetClient::save_homework(ip, port, pin, hasId, id, ds, subj, txt, done, hasSlot, slotId);
                 PostMessageW(widgetHwnd_, WM_APP_MUTATION_OK, 0, 0);
@@ -518,7 +537,7 @@ class AppController {
                 KillTimer(wallpaperHwnd_, TIMER_HOVER);
                 KillTimer(wallpaperHwnd_, TIMER_ANIM);
                 wallpaperRt_.Reset();
-                detach_and_destroy_wallpaper(wallpaperHwnd_, wpAttach_.hostHwnd);
+                detach_and_destroy_wallpaper(wallpaperHwnd_, wpAttach_);
                 wpAttach_ = {};
             }
             calOpen_ = false;
@@ -568,6 +587,8 @@ class AppController {
             case WM_NCCALCSIZE:
                 if (wp == TRUE) return 0;
                 break;
+            case WM_NCACTIVATE:
+                return TRUE;
             case WM_GETMINMAXINFO: {
                 float sc = dpi_scale(hwnd);
                 auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
@@ -699,13 +720,16 @@ class AppController {
                 redraw_active();
                 return 0;
             case WM_APP_MUTATION_OK:
+            case WM_APP_PHONE_PUSH:
                 trigger_sync();
                 return 0;
             case WM_DESTROY:
+                pushAlive_.store(false);
+                if (pushSock_ != INVALID_SOCKET) { closesocket(pushSock_); pushSock_ = INVALID_SOCKET; }
                 mouseHook_.uninstall();
                 if (wallpaperHwnd_) {
                     wallpaperRt_.Reset();
-                    detach_and_destroy_wallpaper(wallpaperHwnd_, wpAttach_.hostHwnd);
+                    detach_and_destroy_wallpaper(wallpaperHwnd_, wpAttach_);
                 }
                 Shell_NotifyIconW(NIM_DELETE, &nid_);
                 PostQuitMessage(0);
@@ -745,7 +769,16 @@ class AppController {
                 POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
                 if (msg == WM_APP_HOOK_CLICK) ScreenToClient(hwnd, &pt);
                 float sc = dpi_scale(hwnd);
-                auto hit = hit_test_reverse(wallpaperUi_, pt.x / sc, pt.y / sc);
+                float dx = pt.x / sc, dy = pt.y / sc;
+                auto hit = hit_test_reverse(wallpaperUi_, dx, dy);
+                if (calOpen_ && hit.kind != HitActionKind::CalendarToggle) {
+                    const auto& cb = wallpaperUi_.calendarBounds;
+                    bool inCal = (dx >= cb.left && dx <= cb.right && dy >= cb.top && dy <= cb.bottom);
+                    if (!inCal) {
+                        start_cal_anim(false);
+                        redraw_active();
+                    }
+                }
                 execute_hit_action(hit, true);
                 return 0;
             }
@@ -814,7 +847,7 @@ public:
         int yPx = config_.Left >= 0 ? (int)(config_.Top * sc) : (int)(32 * sc);
 
         widgetHwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"DnevnikWidgetWnd",
-            L"Расписание", WS_POPUP | WS_THICKFRAME | WS_CLIPCHILDREN, xPx, yPx, wPx, hPx,
+            L"Расписание", WS_POPUP | WS_CLIPCHILDREN, xPx, yPx, wPx, hPx,
             nullptr, nullptr, hInst_, this);
         attach_widget_to_desktop_layer(widgetHwnd_);
 
@@ -831,6 +864,7 @@ public:
 
         SetTimer(widgetHwnd_, TIMER_SYNC, 15000, nullptr);
         SetTimer(widgetHwnd_, TIMER_DESKTOP_KEEP, 400, nullptr);
+        pushThread_ = std::thread([this]() { NetClient::run_push_listener(pushAlive_, widgetHwnd_, WM_APP_PHONE_PUSH, pushSock_); });
         trigger_sync();
 
         if (config_.Pin.empty()) open_connection_dialog();
@@ -840,6 +874,10 @@ public:
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+
+        pushAlive_.store(false);
+        if (pushSock_ != INVALID_SOCKET) { closesocket(pushSock_); pushSock_ = INVALID_SOCKET; }
+        if (pushThread_.joinable()) pushThread_.join();
 
         if (nid_.hIcon) DestroyIcon(nid_.hIcon);
         WSACleanup();

@@ -10,7 +10,9 @@ import kotlin.random.Random
 object WifiSyncPrefs {
     private const val PREFS = "dnevnik_wifi_sync"
     private const val KEY_ENABLED = "sync_enabled"
+    private const val KEY_BG_ENABLED = "sync_bg_enabled"
     private const val KEY_PIN = "sync_pin"
+    private const val KEY_LAST_PC_IP = "last_pc_ip"
 
     private val excludedInterfacePrefixes = listOf(
         "tun", "tap", "ppp", "wg", "vpn", "rmnet", "ccmni", "lo", "dummy", "veth", "docker", "tailscale", "utun"
@@ -24,6 +26,28 @@ object WifiSyncPrefs {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_ENABLED, enabled)
+            .apply()
+    }
+
+    fun isBackgroundSyncEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_BG_ENABLED, false)
+
+    fun setBackgroundSyncEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_BG_ENABLED, enabled)
+            .apply()
+    }
+
+    fun getLastPcIp(context: Context): String? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_LAST_PC_IP, null)
+
+    fun setLastPcIp(context: Context, ip: String?) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LAST_PC_IP, ip)
             .apply()
     }
 

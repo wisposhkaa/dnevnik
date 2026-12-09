@@ -2,6 +2,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <dwmapi.h>
 #include <shellapi.h>
 #include <vector>
 #include <string>
@@ -14,6 +15,13 @@ constexpr UINT WM_APP_HOOK_CLICK   = WM_APP + 11;
 constexpr UINT WM_APP_HOOK_WHEEL   = WM_APP + 12;
 constexpr UINT WM_APP_SYNC_DONE    = WM_APP + 13;
 constexpr UINT WM_APP_MUTATION_OK  = WM_APP + 14;
+constexpr UINT WM_APP_PHONE_PUSH   = WM_APP + 15;
+
+inline void suppress_dwm_border(HWND hwnd) {
+    // DWMWA_BORDER_COLOR = 34, DWMWA_COLOR_NONE = 0xFFFFFFFE
+    DWORD colorNone = 0xFFFFFFFEu;
+    DwmSetWindowAttribute(hwnd, 34, &colorNone, sizeof(colorNone));
+}
 
 inline HWND find_desktop_shell_host() {
     HWND progman = FindWindowW(L"Progman", nullptr);
@@ -37,6 +45,7 @@ inline HWND find_desktop_shell_host() {
 inline void attach_widget_to_desktop_layer(HWND hwnd) {
     LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+    suppress_dwm_border(hwnd);
     if (HWND host = find_desktop_shell_host()) {
         SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(host));
     }
@@ -54,14 +63,19 @@ inline void restore_widget_if_hidden(HWND hwnd, bool suppress) {
 struct WallpaperAttachInfo {
     bool behindIcons = false;
     HWND hostHwnd = nullptr;
+    std::wstring savedWallpaperPath;
 };
 
 inline WallpaperAttachInfo attach_as_wallpaper(HWND hwnd) {
     int wPx = GetSystemMetrics(SM_CXSCREEN);
     int hPx = GetSystemMetrics(SM_CYSCREEN);
 
+    wchar_t wpPath[MAX_PATH]{};
+    SystemParametersInfoW(SPI_GETDESKWALLPAPER, MAX_PATH, wpPath, 0);
+
     LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+    suppress_dwm_border(hwnd);
 
     HWND progman = FindWindowW(L"Progman", nullptr);
     if (progman) {
@@ -82,7 +96,7 @@ inline WallpaperAttachInfo attach_as_wallpaper(HWND hwnd) {
             SetWindowLongPtrW(hwnd, GWL_STYLE, (st & ~WS_POPUP) | WS_CHILD | WS_VISIBLE);
             SetParent(hwnd, behind);
             SetWindowPos(hwnd, nullptr, 0, 0, wPx, hPx, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
-            return { true, behind };
+            return { true, behind, wpPath };
         }
 
         // Windows 11 24H2+: SHELLDLL_DefView & WorkerW live inside Progman
@@ -93,30 +107,37 @@ inline WallpaperAttachInfo attach_as_wallpaper(HWND hwnd) {
             if (childWorker) {
                 SetParent(hwnd, childWorker);
                 SetWindowPos(hwnd, nullptr, 0, 0, wPx, hPx, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
-                return { true, childWorker };
+                return { true, childWorker, wpPath };
             }
             SetParent(hwnd, progman);
             SetWindowPos(hwnd, defView, 0, 0, wPx, hPx, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
-            return { true, progman };
+            return { true, progman, wpPath };
         }
     }
 
     attach_widget_to_desktop_layer(hwnd);
     SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, wPx, hPx, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    return { false, nullptr };
+    return { false, nullptr, wpPath };
 }
 
-inline void detach_and_destroy_wallpaper(HWND& hwnd, HWND hostHwnd) {
+inline void detach_and_destroy_wallpaper(HWND& hwnd, const WallpaperAttachInfo& info) {
     if (!hwnd) return;
     ShowWindow(hwnd, SW_HIDE);
+    LONG_PTR st = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    SetWindowLongPtrW(hwnd, GWL_STYLE, (st & ~WS_CHILD) | WS_POPUP);
     SetParent(hwnd, nullptr);
     DestroyWindow(hwnd);
     hwnd = nullptr;
-    if (hostHwnd) {
-        RedrawWindow(hostHwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    if (info.hostHwnd) {
+        RedrawWindow(info.hostHwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
     }
-    // Ask Explorer to immediately repaint the original Windows wallpaper so nothing lingers
-    SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, nullptr, SPIF_SENDCHANGE);
+    if (HWND progman = FindWindowW(L"Progman", nullptr)) {
+        RedrawWindow(progman, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    }
+    // Always pass the real saved wallpaper path so Explorer never clears to black
+    if (!info.savedWallpaperPath.empty()) {
+        SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, const_cast<wchar_t*>(info.savedWallpaperPath.c_str()), SPIF_SENDCHANGE);
+    }
 }
 
 inline bool is_point_over_desktop_shell(POINT pt, HWND ownWallpaper) {
@@ -179,18 +200,21 @@ class FastWallpaperMouseHook {
 
         // Fast integer rect check before any Win32 API calls
         bool inBox = PtInRect(&s_inst->fastBounds_, pt) || (s_inst->calOpen_ && PtInRect(&s_inst->calBounds_, pt));
-        if (!inBox) return CallNextHookEx(nullptr, code, wp, lp);
-
-        if (!is_point_over_desktop_shell(pt, s_inst->targetHwnd_)) {
-            return CallNextHookEx(nullptr, code, wp, lp);
-        }
 
         if (wp == WM_LBUTTONDOWN) {
+            if (s_inst->calOpen_ && !PtInRect(&s_inst->calBounds_, pt) &&
+                is_point_over_desktop_shell(pt, s_inst->targetHwnd_)) {
+                PostMessageW(s_inst->targetHwnd_, WM_APP_HOOK_CLICK, 0, MAKELPARAM(pt.x, pt.y));
+            }
+            if (!inBox) return CallNextHookEx(nullptr, code, wp, lp);
+            if (!is_point_over_desktop_shell(pt, s_inst->targetHwnd_)) return CallNextHookEx(nullptr, code, wp, lp);
             if (hit_any(s_inst->interactiveRects_, pt)) {
                 s_inst->pressedDown_ = true;
                 return 1;
             }
         } else if (wp == WM_MOUSEWHEEL) {
+            if (!inBox) return CallNextHookEx(nullptr, code, wp, lp);
+            if (!is_point_over_desktop_shell(pt, s_inst->targetHwnd_)) return CallNextHookEx(nullptr, code, wp, lp);
             if (hit_any(s_inst->scrollRects_, pt)) {
                 short delta = (short)HIWORD(ms->mouseData);
                 PostMessageW(s_inst->targetHwnd_, WM_APP_HOOK_WHEEL, (WPARAM)(int)delta, MAKELPARAM(pt.x, pt.y));
@@ -332,9 +356,9 @@ class DarkTrayMenu {
 
     static HFONT get_font() {
         if (!s_font) {
-            s_font = CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+            s_font = CreateFontW(-14, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE,
                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+                DEFAULT_PITCH | FF_SWISS, L"Manrope");
         }
         return s_font;
     }

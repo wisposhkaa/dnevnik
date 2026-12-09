@@ -912,13 +912,13 @@ public:
         if (sock != INVALID_SOCKET) {
             BOOL yes = TRUE;
             setsockopt(sock, SOL_SOCKET, SO_BROADCAST, (const char*)&yes, sizeof(yes));
-            DWORD tv = 800;
+            DWORD tv = 650;
             setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tv, sizeof(tv));
             const char* msg = "DNEVNIK_DISCOVER";
             auto send_bcast = [&](uint32_t addrHost) {
                 sockaddr_in dst{};
                 dst.sin_family = AF_INET;
-                dst.sin_port = htons(8765);
+                dst.sin_port = htons(8766); // Matches Android WifiSyncServer.DISCOVERY_PORT
                 dst.sin_addr.s_addr = htonl(addrHost);
                 sendto(sock, msg, (int)std::strlen(msg), 0, (sockaddr*)&dst, sizeof(dst));
             };
@@ -931,12 +931,20 @@ public:
             int n = recvfrom(sock, buf, sizeof(buf) - 1, 0, (sockaddr*)&from, &fromLen);
             if (n > 0) {
                 buf[n] = 0;
-                JsonValue j = JsonParser(buf).parse();
-                if (j.get("app").str() == "dnevnik") {
+                std::string reply(buf);
+                // Format from Android: "DNEVNIK_HERE|<port>|<device>|<lanIp>"
+                if (reply.rfind("DNEVNIK_HERE|", 0) == 0) {
+                    std::vector<std::string> parts;
+                    std::stringstream ss(reply);
+                    std::string seg;
+                    while (std::getline(ss, seg, '|')) parts.push_back(seg);
+                    int port = parts.size() >= 2 ? std::max(1, std::atoi(parts[1].c_str())) : 8765;
+                    std::string dev = parts.size() >= 3 ? parts[2] : "Android";
                     char ipbuf[32]{};
                     inet_ntop(AF_INET, &from.sin_addr, ipbuf, sizeof(ipbuf));
+                    std::string chosenIp = (parts.size() >= 4 && !parts[3].empty()) ? parts[3] : std::string(ipbuf);
                     closesocket(sock);
-                    return Discovered{ ipbuf, (int)j.get("port").i64(8765), j.get("device").str("Android") };
+                    return Discovered{ chosenIp, port, dev };
                 }
             }
             closesocket(sock);
@@ -1020,6 +1028,32 @@ public:
         std::ostringstream os;
         os << "{\"subjectName\":" << json_quote(subject) << ",\"text\":" << json_quote(text) << "}";
         return winhttp_req(ip, port, L"POST", L"/api/homework/next", pin, os.str(), 3500).status;
+    }
+
+    // Listens on UDP 8767 for instant phone-to-PC change push ("DNEVNIK_UPDATED")
+    static void run_push_listener(std::atomic<bool>& alive, HWND notifyHwnd, UINT msgId, SOCKET& sockOut) {
+        SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (s == INVALID_SOCKET) return;
+        sockOut = s;
+        BOOL reuse = TRUE;
+        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char*)&reuse, sizeof(reuse));
+        sockaddr_in bindAddr{};
+        bindAddr.sin_family = AF_INET;
+        bindAddr.sin_port = htons(8767);
+        bindAddr.sin_addr.s_addr = INADDR_ANY;
+        if (bind(s, (sockaddr*)&bindAddr, sizeof(bindAddr)) == 0) {
+            char buf[128]{};
+            while (alive.load()) {
+                int n = recv(s, buf, sizeof(buf) - 1, 0);
+                if (n <= 0) break;
+                buf[n] = 0;
+                if (std::strstr(buf, "DNEVNIK_UPDATED")) {
+                    PostMessageW(notifyHwnd, msgId, 0, 0);
+                }
+            }
+        }
+        closesocket(s);
+        sockOut = INVALID_SOCKET;
     }
 };
 

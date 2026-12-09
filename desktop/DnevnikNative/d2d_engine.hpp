@@ -203,6 +203,21 @@ class D2dEngine {
     ComPtr<IDWriteTextFormat> fmtSmallBold_;
     ComPtr<IDWriteTextFormat> fmtCenter_;
 
+public:
+    IDWriteFactory* dwrite() const { return dwrite_.Get(); }
+    IDWriteTextFormat* fmt_title() const { return fmtDayTitle_.Get(); }
+    IDWriteTextFormat* fmt_body() const { return fmtSubject_.Get(); }
+    IDWriteTextFormat* fmt_meta() const { return fmtMeta_.Get(); }
+    IDWriteTextFormat* fmt_hw() const { return fmtHw_.Get(); }
+    IDWriteTextFormat* fmt_btn() const { return fmtBtn_.Get(); }
+    IDWriteTextFormat* fmt_small() const { return fmtSmallBold_.Get(); }
+
+    void draw_ellipsis(ID2D1RenderTarget* rt, const std::wstring& txt, IDWriteTextFormat* fmt,
+                       D2D1_RECT_F rc, ID2D1SolidColorBrush* br) {
+        draw_ellipsis_text(rt, txt, fmt, rc, br);
+    }
+private:
+
     void make_format(ComPtr<IDWriteTextFormat>& out, float sz, DWRITE_FONT_WEIGHT w, DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING) {
         dwrite_->CreateTextFormat(fontName_.c_str(), manropeCollection_.Get(), w,
             DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, sz, L"ru-RU", &out);

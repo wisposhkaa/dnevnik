@@ -20,23 +20,23 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:ellipsize="end"
+            android:fontFamily="@font/manrope_bold"
             android:maxLines="1"
             android:text="Активное ДЗ"
-            android:textColor="#F3F4F6"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            android:textColor="#ECEEF2"
+            android:textSize="14sp" />
 
         <TextView
             android:id="@+id/widget_hw_add_btn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/widget_pill_dark"
+            android:fontFamily="@font/manrope_semibold"
             android:paddingHorizontal="10dp"
             android:paddingVertical="5dp"
             android:text="+ ДЗ"
-            android:textColor="#A3C1E0"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textColor="#D7E6F5"
+            android:textSize="11sp" />
     </LinearLayout>
 
     <ListView
@@ -44,7 +44,7 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:divider="#1E232D"
+        android:divider="#2A2D37"
         android:dividerHeight="1dp" />
 
     <TextView
@@ -52,6 +52,7 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:fontFamily="@font/manrope_medium"
         android:gravity="center"
         android:text="Всё выполнено"
         android:textColor="#99D1B3"

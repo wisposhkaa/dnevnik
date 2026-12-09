@@ -22,6 +22,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
@@ -158,6 +159,10 @@ class WifiSyncServer(private val context: Context) {
 
         when {
             method == "GET" && path == "/api/state" -> {
+                socket.inetAddress?.hostAddress?.let { pcIp ->
+                    WifiSyncPrefs.setLastPcIp(context, pcIp)
+                    WifiSyncService.onPcConnected(context, pcIp)
+                }
                 val today = LocalDate.now()
                 val from = runCatching { LocalDate.parse(query["from"]) }.getOrNull() ?: today.minusDays(7)
                 val to = runCatching { LocalDate.parse(query["to"]) }.getOrNull() ?: today.plusDays(21)
@@ -418,5 +423,52 @@ class WifiSyncServer(private val context: Context) {
     companion object {
         const val HTTP_PORT = 8765
         const val DISCOVERY_PORT = 8766
+        const val PC_PUSH_PORT = 8767
+
+        @Volatile
+        private var sharedInstance: WifiSyncServer? = null
+
+        @Synchronized
+        fun ensureStarted(context: Context) {
+            if (sharedInstance == null) {
+                sharedInstance = WifiSyncServer(context.applicationContext).also { it.start() }
+            }
+        }
+
+        @Synchronized
+        fun stopAll() {
+            sharedInstance?.stop()
+            sharedInstance = null
+        }
+
+        fun notifyPcDataChangedAsync(context: Context) {
+            if (!WifiSyncPrefs.isSyncEnabled(context)) return
+            val appCtx = context.applicationContext
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatching {
+                    val payload = "DNEVNIK_UPDATED".toByteArray(Charsets.UTF_8)
+                    DatagramSocket().use { sock ->
+                        sock.broadcast = true
+                        WifiSyncPrefs.getLastPcIp(appCtx)?.let { pcIp ->
+                            runCatching {
+                                sock.send(DatagramPacket(payload, payload.size, InetAddress.getByName(pcIp), PC_PUSH_PORT))
+                            }
+                        }
+                        runCatching {
+                            sock.send(DatagramPacket(payload, payload.size, InetAddress.getByName("255.255.255.255"), PC_PUSH_PORT))
+                        }
+                        for (localIp in WifiSyncPrefs.getLocalWifiIpv4Addresses()) {
+                            val parts = localIp.split('.')
+                            if (parts.size == 4) {
+                                val bcast = "${parts[0]}.${parts[1]}.${parts[2]}.255"
+                                runCatching {
+                                    sock.send(DatagramPacket(payload, payload.size, InetAddress.getByName(bcast), PC_PUSH_PORT))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
