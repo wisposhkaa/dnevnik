@@ -7,6 +7,12 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,11 +32,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,12 +65,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ru.school93.diary.BuildConfig
 import ru.school93.diary.notifications.NotificationFeedbackHelper
@@ -80,13 +93,18 @@ data class InstalledAppItem(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotificationSettingsScreen(
-    onBack: () -> Unit,
-    onOpenBellScheduleEditor: () -> Unit
+    onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
+    var listenerSectionExpanded by remember { mutableStateOf(false) }
+    var pcSyncSectionExpanded by remember { mutableStateOf(false) }
+
+    var listenerFeatureEnabled by remember {
+        mutableStateOf(NotificationSettingsPrefs.isListenerFeatureEnabled(context))
+    }
     var listenerEnabled by remember {
         mutableStateOf(NotificationSettingsPrefs.isNotificationListenerEnabled(context))
     }
@@ -109,6 +127,7 @@ fun NotificationSettingsScreen(
     var lastStatus by remember {
         mutableStateOf(NotificationSettingsPrefs.getLastStatus(context))
     }
+
     var wifiEnabled by remember {
         mutableStateOf(WifiSyncPrefs.isSyncEnabled(context))
     }
@@ -121,6 +140,7 @@ fun NotificationSettingsScreen(
     var hasWifi by remember {
         mutableStateOf(WifiSyncPrefs.isWifiConnected(context))
     }
+
     var updateCheckMessage by remember { mutableStateOf<String?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
@@ -135,6 +155,7 @@ fun NotificationSettingsScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                listenerFeatureEnabled = NotificationSettingsPrefs.isListenerFeatureEnabled(context)
                 listenerEnabled = NotificationSettingsPrefs.isNotificationListenerEnabled(context)
                 listenerBound = SelfMaxNotificationListener.isListenerBound
                 ignoringBattery = NotificationSettingsPrefs.isIgnoringBatteryOptimizations(context)
@@ -172,237 +193,241 @@ fun NotificationSettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Notification listener permission
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = if (listenerEnabled) {
-                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
-                } else {
-                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+            // 1. Слушатель изменений в расписании
+            SettingsGroupCard(
+                icon = Icons.Outlined.NotificationsActive,
+                title = "Слушатель изменений в расписании",
+                subtitle = when {
+                    !listenerFeatureEnabled -> "Выключен"
+                    !listenerEnabled -> "Нужно выдать доступ"
+                    selectedPkg == null -> "Включён • выбери приложение"
+                    else -> selectedLabel ?: selectedPkg!!
                 },
-                border = BorderStroke(
-                    1.dp,
-                    if (listenerEnabled) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)
-                    else MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
-                ),
-                modifier = Modifier.fillMaxWidth()
+                expanded = listenerSectionExpanded,
+                onClickHeader = { listenerSectionExpanded = !listenerSectionExpanded }
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Text(
+                    text = "Как работает: читает пуши выбранного мессенджера со списком уроков и сам обновляет расписание и переносит ДЗ. Данные остаются на устройстве.\n" +
+                        "Зачем разрешения: доступ к уведомлениям — видеть текст пуша; уведомления — отчёт с кнопкой «Отменить»; батарея и Автозапуск (Poco/Xiaomi) — чтобы система не закрывала службу в фоне.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = if (listenerEnabled && listenerBound) Icons.Outlined.CheckCircle else Icons.Outlined.WarningAmber,
-                            contentDescription = null,
-                            tint = if (listenerEnabled && listenerBound) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
                         Text(
-                            text = when {
-                                !listenerEnabled -> "Нужен доступ к уведомлениям"
-                                listenerBound -> "Доступ включён • служба активна"
-                                else -> "Доступ включён, но служба спит"
-                            },
-                            style = MaterialTheme.typography.titleMedium
+                            text = "Включить",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f)
                         )
-                    }
-                    Text(
-                        text = if (listenerEnabled && !listenerBound) {
-                            "Система ещё не привязала службу к уведомлениям (часто бывает на Poco / Xiaomi HyperOS без Автозапуска). Нажми «Переподключить» или выдай доступ ниже."
-                        } else {
-                            "Позволяет читать пуши выбранного приложения и автоматически обновлять расписание. На Android 13+, если переключатель серый: Настройки → Приложения → dnevnik → ⋮ → Разрешить ограниченные настройки."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                                }
-                            }
-                        ) {
-                            Text(if (listenerEnabled) "Настройки доступа" else "Включить доступ")
-                        }
-                        if (listenerEnabled && !listenerBound) {
-                            OutlinedButton(
-                                onClick = {
+                        Switch(
+                            checked = listenerFeatureEnabled,
+                            onCheckedChange = { enabled ->
+                                listenerFeatureEnabled = enabled
+                                NotificationSettingsPrefs.setListenerFeatureEnabled(context, enabled)
+                                if (enabled && listenerEnabled && !SelfMaxNotificationListener.isListenerBound) {
                                     SelfMaxNotificationListener.forceRebind(context)
                                     listenerBound = SelfMaxNotificationListener.isListenerBound
+                                }
+                            }
+                        )
+                    }
+                }
+
+                // Остальные блоки секции активны только когда включён главный тумблер
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (listenerFeatureEnabled) 1f else 0.45f)
+                ) {
+                    // Одноразовые настройки — автоматически скрываются после включения (и вернутся, если выключить)
+                    if (!listenerEnabled) {
+                        InnerSettingsBlock {
+                            Text(
+                                text = "Доступ к уведомлениям",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = "На Android 13+, если переключатель серый: Настройки → Приложения → dnevnik → ⋮ → Разрешить ограниченные настройки.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Button(
+                                enabled = listenerFeatureEnabled,
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                    }
+                                }
+                            ) {
+                                Text("Включить доступ")
+                            }
+                        }
+                    } else if (!listenerBound) {
+                        InnerSettingsBlock {
+                            Text(
+                                text = "Служба слушателя спит в фоне",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Button(
+                                enabled = listenerFeatureEnabled,
+                                onClick = {
+                                    SelfMaxNotificationListener.forceRebind(context)
+                                    scope.launch {
+                                        delay(300L)
+                                        listenerBound = SelfMaxNotificationListener.isListenerBound
+                                    }
                                 }
                             ) {
                                 Text("Переподключить")
                             }
                         }
                     }
-                }
-            }
 
-            // 1b. Background reliability (Xiaomi / Poco / HyperOS / Samsung / all OEMs)
-            SettingsCard {
-                Text(
-                    text = if (ignoringBattery) "Фоновая работа: без ограничений" else "Фоновая работа в системе",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = if (isXiaomiOrPoco) {
-                        "На Poco / Xiaomi (HyperOS / MIUI) включи «Автозапуск», поставь контроль активности «Нет ограничений» и отключи «Защиту приложений» для мессенджера, иначе система скрывает и убивает пуши в фоне."
-                    } else {
-                        "Отключение экономии батареи не даёт системе усыплять слушатель уведомлений в фоне."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !postGranted) {
+                        InnerSettingsBlock {
+                            Text(
+                                text = "Разрешение на уведомления",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Button(
+                                enabled = listenerFeatureEnabled,
+                                onClick = {
+                                    postPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            ) {
+                                Text("Разрешить уведомления")
+                            }
+                        }
+                    }
+
                     if (!ignoringBattery) {
-                        Button(onClick = { NotificationSettingsPrefs.openBatteryOptimizationSettings(context) }) {
-                            Text("Убрать лимит батареи")
-                        }
-                    } else {
-                        OutlinedButton(onClick = { NotificationSettingsPrefs.openBatteryOptimizationSettings(context) }) {
-                            Text("Батарея")
+                        InnerSettingsBlock {
+                            Text(
+                                text = "Отключить экономию батареи",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Button(
+                                enabled = listenerFeatureEnabled,
+                                onClick = { NotificationSettingsPrefs.openBatteryOptimizationSettings(context) }
+                            ) {
+                                Text("Без ограничений")
+                            }
                         }
                     }
+
                     if (isXiaomiOrPoco) {
-                        Button(onClick = { NotificationSettingsPrefs.openXiaomiAutostartSettings(context) }) {
-                            Text("Автозапуск")
-                        }
-                    }
-                }
-            }
-
-            // 2. POST_NOTIFICATIONS permission
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                SettingsCard {
-                    Text(
-                        text = if (postGranted) "Пуши дневника разрешены" else "Разрешение на уведомления",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = "Нужно для предупреждений об обновлении расписания, переносе ДЗ и обрезанных сообщениях.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (!postGranted) {
-                        Button(
-                            onClick = {
-                                postPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        InnerSettingsBlock {
+                            Text(
+                                text = "Фоновая работа на Poco / Xiaomi",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = "Включи «Автозапуск» и не блокируй мессенджер «Защитой приложений».",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedButton(
+                                enabled = listenerFeatureEnabled,
+                                onClick = { NotificationSettingsPrefs.openXiaomiAutostartSettings(context) }
+                            ) {
+                                Text("Открыть Автозапуск")
                             }
-                        ) {
-                            Text("Разрешить уведомления")
                         }
                     }
-                }
-            }
 
-            // 3. Bell schedule per day
-            SettingsCard {
-                Text(
-                    text = "Расписание звонков",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = "Отдельная сетка звонков для каждого дня недели (Пн–Сб). При изменении время уроков обновится автоматически.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Button(onClick = onOpenBellScheduleEditor) {
-                    Text("Настроить звонки (Пн–Сб)")
-                }
-            }
-
-            // 4. Monitored app selector
-            SettingsCard {
-                Text(
-                    text = "Выбор приложения для отслеживания пушей",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                if (selectedPkg != null) {
-                    Text(
-                        text = selectedLabel ?: selectedPkg!!,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = selectedPkg!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    Text(
-                        text = "Приложение не выбрано",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { showAppPicker = true }) {
-                        Text(if (selectedPkg == null) "Выбрать приложение" else "Изменить")
+                    InnerSettingsBlock {
+                        Text(
+                            text = "Отслеживаемое приложение",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = selectedLabel ?: selectedPkg ?: "Не выбрано",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (selectedPkg != null) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                enabled = listenerFeatureEnabled,
+                                onClick = { showAppPicker = true }
+                            ) {
+                                Text(if (selectedPkg == null) "Выбрать" else "Изменить")
+                            }
+                            if (selectedPkg != null) {
+                                OutlinedButton(
+                                    enabled = listenerFeatureEnabled,
+                                    onClick = {
+                                        NotificationSettingsPrefs.setMonitoredApp(context, null, null)
+                                        selectedPkg = null
+                                        selectedLabel = null
+                                    }
+                                ) {
+                                    Text("Сбросить")
+                                }
+                            }
+                        }
                     }
-                    if (selectedPkg != null) {
+
+                    InnerSettingsBlock {
+                        Text(
+                            text = "Последний пуш",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = lastStatus ?: "Пока нет данных",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         OutlinedButton(
+                            enabled = listenerFeatureEnabled,
                             onClick = {
-                                NotificationSettingsPrefs.setMonitoredApp(context, null, null)
-                                selectedPkg = null
-                                selectedLabel = null
+                                if (!SelfMaxNotificationListener.isListenerBound) {
+                                    SelfMaxNotificationListener.forceRebind(context)
+                                } else {
+                                    SelfMaxNotificationListener.scanActiveNotificationsNow()
+                                }
+                                scope.launch {
+                                    delay(350L)
+                                    listenerBound = SelfMaxNotificationListener.isListenerBound
+                                    lastStatus = NotificationSettingsPrefs.getLastStatus(context)
+                                }
                             }
                         ) {
-                            Text("Отключить")
+                            Text("Проверить шторку сейчас")
                         }
                     }
                 }
             }
 
-            // 5. Last status
-            SettingsCard {
-                Text(
-                    text = "Последнее распознанное уведомление",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = lastStatus ?: "Пока не получено ни одного расписания",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedButton(
-                    onClick = {
-                        if (!SelfMaxNotificationListener.isListenerBound) {
-                            SelfMaxNotificationListener.forceRebind(context)
-                        } else {
-                            SelfMaxNotificationListener.scanActiveNotificationsNow()
-                        }
-                        scope.launch {
-                            kotlinx.coroutines.delay(350L)
-                            listenerBound = SelfMaxNotificationListener.isListenerBound
-                            lastStatus = NotificationSettingsPrefs.getLastStatus(context)
-                        }
-                    }
-                ) {
-                    Text("Проверить шторку сейчас")
-                }
-            }
-
-            // 5. Wi-Fi Sync with PC widget (Zero-IP, PIN only)
-            SettingsCard {
+            // 2. Синхронизация с ПК
+            SettingsGroupCard(
+                icon = Icons.Outlined.Sync,
+                title = "Синхронизация с ПК",
+                subtitle = if (wifiEnabled) "Вкл • код $syncPin" else "Выключена",
+                expanded = pcSyncSectionExpanded,
+                onClickHeader = { pcSyncSectionExpanded = !pcSyncSectionExpanded }
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Синхронизация с ПК по Wi-Fi",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = if (hasWifi) "Wi-Fi подключён • поиск ПК без IP" else "Подключи Wi-Fi для синхронизации",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (hasWifi) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = if (hasWifi) "Wi-Fi подключён" else "Wi-Fi не подключён",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
                     Switch(
                         checked = wifiEnabled,
                         onCheckedChange = { enabled ->
@@ -419,18 +444,11 @@ fun NotificationSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Фоновая работа (с уведомлением)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "Без неё синхронизация работает пока открыто приложение",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "Фоновая работа",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
                         Switch(
                             checked = wifiBgEnabled,
                             onCheckedChange = { bg ->
@@ -475,28 +493,12 @@ fun NotificationSettingsScreen(
                         }
                     }
                 }
-
-                Text(
-                    text = "На ПК введи только этот 4-значный код. Если включён VPN, включи в нём «Пропускать локальную сеть / Bypass LAN».",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
 
-            // 6. GitHub updates (fixed repository, checked automatically on every launch)
-            SettingsCard {
-                Text(
-                    text = "Обновления (v${BuildConfig.VERSION_NAME})",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = "Проверка выполняется автоматически при каждом входе в приложение (${BuildConfig.GITHUB_REPO}).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Button(
-                    enabled = !checkingUpdate,
-                    onClick = {
+            // 3. Обновления (такая же кнопка, без лишнего текста)
+            Surface(
+                onClick = {
+                    if (!checkingUpdate) {
                         checkingUpdate = true
                         updateCheckMessage = null
                         scope.launch {
@@ -507,19 +509,46 @@ fun NotificationSettingsScreen(
                             } else if (result.errorMessage != null) {
                                 updateCheckMessage = "Ошибка: ${result.errorMessage}"
                             } else {
-                                updateCheckMessage = "Установлена актуальная версия (v${BuildConfig.VERSION_NAME})"
+                                updateCheckMessage = "Установлена актуальная версия"
                             }
                         }
                     }
+                },
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp)
                 ) {
-                    Text(if (checkingUpdate) "Проверка..." else "Проверить обновления")
-                }
-                updateCheckMessage?.let { msg ->
-                    Text(
-                        text = msg,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Icon(
+                        imageVector = Icons.Outlined.SystemUpdate,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
                     )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Обновления",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = updateCheckMessage ?: "Версия v${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (checkingUpdate) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp
+                        )
+                    }
                 }
             }
         }
@@ -546,7 +575,12 @@ fun NotificationSettingsScreen(
 }
 
 @Composable
-private fun SettingsCard(
+private fun SettingsGroupCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    onClickHeader: () -> Unit,
     content: @Composable () -> Unit
 ) {
     Surface(
@@ -555,9 +589,68 @@ private fun SettingsCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onClickHeader)
+                    .padding(16.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            AnimatedVisibility(
+                visible = expanded,
+                enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                ) {
+                    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                    content()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InnerSettingsBlock(
+    content: @Composable () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.background,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             content()
         }

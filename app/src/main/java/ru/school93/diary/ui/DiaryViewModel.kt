@@ -646,6 +646,10 @@ class DiaryViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun copySharedLessonToOwnDiary(
         date: LocalDate,
+        lessonNumber: Int?,
+        startTime: String?,
+        endTime: String?,
+        room: String?,
         subjectName: String,
         text: String,
         photoKeys: List<String>
@@ -666,15 +670,69 @@ class DiaryViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val dateStr = date.toString()
-        val existingOnDate = dao.getHomeworkForDateSync(dateStr).firstOrNull {
-            !it.isDone && SubjectNormalizer.areEquivalent(it.subjectName, canonicalSubject, knownSubjects)
+        var currentOverrides = dao.getOverridesForDateSync(dateStr)
+        val dayBaseSlots = dao.getScheduleSlotsForDaySync(date.dayOfWeek.value)
+        val hasMatchingLessonInDay = if (currentOverrides.isNotEmpty()) {
+            currentOverrides.any { SubjectNormalizer.areEquivalent(it.subjectName, canonicalSubject, knownSubjects) }
+        } else {
+            dayBaseSlots.any { SubjectNormalizer.areEquivalent(it.subjectName, canonicalSubject, knownSubjects) }
         }
 
-        val matchedSlotId = if (dao.getOverridesForDateSync(dateStr).isEmpty()) {
-            dao.getScheduleSlotsForDaySync(date.dayOfWeek.value).firstOrNull {
+        // If this came from a scheduled lesson (not a custom note) and the user doesn't have this lesson on date,
+        // ensure the lesson exists in day overrides so homework attaches to the lesson instead of falling into notes.
+        if (!hasMatchingLessonInDay && lessonNumber != null) {
+            if (currentOverrides.isEmpty()) {
+                val seededOverrides = dayBaseSlots.map { s ->
+                    DayOverrideSlotEntity(
+                        id = 0L,
+                        date = dateStr,
+                        lessonNumber = s.lessonNumber,
+                        startTime = s.startTime,
+                        endTime = s.endTime,
+                        subjectName = s.subjectName,
+                        room = s.room
+                    )
+                }
+                if (seededOverrides.isNotEmpty()) {
+                    dao.insertOverrideSlots(seededOverrides)
+                }
+            }
+            val (defStart, defEnd) = BellSchedulePrefs.getTimeFor(app, lessonNumber, date.dayOfWeek.value)
+            dao.upsertOverrideSlot(
+                DayOverrideSlotEntity(
+                    id = 0L,
+                    date = dateStr,
+                    lessonNumber = lessonNumber,
+                    startTime = startTime?.takeIf { it.isNotBlank() } ?: defStart,
+                    endTime = endTime?.takeIf { it.isNotBlank() } ?: defEnd,
+                    subjectName = canonicalSubject,
+                    room = room?.takeIf { it.isNotBlank() } ?: ScheduleSeed.NO_ROOM
+                )
+            )
+            val existingMeta = dao.getOverrideMetaForDateSync(dateStr)
+            if (existingMeta == null) {
+                dao.upsertOverrideMeta(
+                    DayOverrideMetaEntity(
+                        date = dateStr,
+                        isIncomplete = false,
+                        rawPreview = "Добавлен урок из Доски ДЗ"
+                    )
+                )
+            }
+            currentOverrides = dao.getOverridesForDateSync(dateStr)
+        }
+
+        val matchedSlotId = if (currentOverrides.isEmpty()) {
+            dayBaseSlots.firstOrNull {
                 SubjectNormalizer.areEquivalent(it.subjectName, canonicalSubject, knownSubjects)
             }?.id
         } else null
+
+        val dayHomeworks = dao.getHomeworkForDateSync(dateStr)
+        val existingOnDate = dayHomeworks.firstOrNull { hw ->
+            (matchedSlotId != null && hw.scheduleSlotId == matchedSlotId) ||
+                SubjectNormalizer.areEquivalent(hw.subjectName, canonicalSubject, knownSubjects)
+        }
 
         if (existingOnDate != null) {
             val mergedText = listOf(existingOnDate.text.trim(), cleanText)
@@ -684,8 +742,10 @@ class DiaryViewModel(application: Application) : AndroidViewModel(application) {
             val mergedPhotos = (existingOnDate.photoPaths() + importedPhotos).distinct()
             dao.upsertHomework(
                 existingOnDate.copy(
+                    scheduleSlotId = existingOnDate.scheduleSlotId ?: matchedSlotId,
                     text = mergedText,
-                    photoPathsSerialized = HomeworkEntryEntity.serializePhotos(mergedPhotos)
+                    photoPathsSerialized = HomeworkEntryEntity.serializePhotos(mergedPhotos),
+                    isDone = false
                 )
             )
         } else {

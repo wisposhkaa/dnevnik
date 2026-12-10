@@ -15,6 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import ru.school93.diary.board.SupabaseBoardPrefs
+import ru.school93.diary.board.SupabaseBoardSync
 import ru.school93.diary.data.BellSchedulePrefs
 import ru.school93.diary.data.DiaryDatabase
 import ru.school93.diary.data.ScheduleOverrideManager
@@ -67,6 +69,7 @@ class SelfMaxNotificationListener : NotificationListenerService() {
     private fun processSbn(sbn: StatusBarNotification) {
         val notification = sbn.notification ?: return
         if (sbn.packageName == applicationContext.packageName) return
+        if (!NotificationSettingsPrefs.isListenerFeatureEnabled(this)) return
 
         val monitoredPackage = NotificationSettingsPrefs.getMonitoredPackage(this) ?: return
         if (sbn.packageName != monitoredPackage) return
@@ -144,6 +147,9 @@ class SelfMaxNotificationListener : NotificationListenerService() {
 
                 WidgetUpdateHelper.refreshAll(applicationContext)
                 NotificationFeedbackHelper.showScheduleUpdated(applicationContext, result)
+                if (SupabaseBoardPrefs.isSharingEnabled(applicationContext)) {
+                    SupabaseBoardSync.pushNow(applicationContext)
+                }
             }
         }
     }

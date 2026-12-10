@@ -108,7 +108,16 @@ private val boardDayLabels = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "С�
 fun HomeworkBoardScreen(
     subjectNames: List<String>,
     onBack: () -> Unit,
-    onCopyLessonHomework: suspend (date: LocalDate, subjectName: String, text: String, photoKeys: List<String>) -> Boolean,
+    onCopyLessonHomework: suspend (
+        date: LocalDate,
+        lessonNumber: Int?,
+        startTime: String?,
+        endTime: String?,
+        room: String?,
+        subjectName: String,
+        text: String,
+        photoKeys: List<String>
+    ) -> Boolean,
     onCopyDaySchedule: suspend (date: LocalDate, lessons: List<DayOverrideSlotEntity>) -> Boolean,
     onPreviewPhoto: (String) -> Unit
 ) {
@@ -460,11 +469,6 @@ fun HomeworkBoardScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(
-                                        text = "Открыть расписание, ДЗ и звонки",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
                                 Icon(
                                     Icons.AutoMirrored.Outlined.KeyboardArrowRight,
@@ -481,9 +485,9 @@ fun HomeworkBoardScreen(
                     error = detailError,
                     snapshot = personSnapshot,
                     knownSubjects = subjectNames,
-                    onCopyLesson = { date, subj, text, photoKeys ->
+                    onCopyLesson = { date, num, start, end, room, subj, text, photoKeys ->
                         scope.launch {
-                            val ok = onCopyLessonHomework(date, subj, text, photoKeys)
+                            val ok = onCopyLessonHomework(date, num, start, end, room, subj, text, photoKeys)
                             snackbarHostState.showSnackbar(
                                 if (ok) "Скопировано к себе: $subj" else "Не удалось скопировать"
                             )
@@ -595,13 +599,6 @@ private fun MySharingCard(
                     Spacer(Modifier.width(6.dp))
                     Text("Профиль")
                 }
-                if (profile.sharingEnabled) {
-                    Text(
-                        text = if (syncing) "Обновление..." else "Автообновление при каждом изменении",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
         }
     }
@@ -705,7 +702,16 @@ private fun BoardPersonDetailView(
     error: String?,
     snapshot: SharedBoardSnapshot?,
     knownSubjects: List<String>,
-    onCopyLesson: (date: LocalDate, subjectName: String, text: String, photoKeys: List<String>) -> Unit,
+    onCopyLesson: (
+        date: LocalDate,
+        lessonNumber: Int?,
+        startTime: String?,
+        endTime: String?,
+        room: String?,
+        subjectName: String,
+        text: String,
+        photoKeys: List<String>
+    ) -> Unit,
     onCopyDaySchedule: (date: LocalDate, lessons: List<DayOverrideSlotEntity>) -> Unit,
     onPreviewPhoto: (String) -> Unit
 ) {
@@ -770,7 +776,6 @@ private fun BoardPersonDetailView(
         snapshot.homework.filter { it.date == selectedDateStr }
     }
 
-    val remainingHw = remember(dayHomework) { dayHomework.toMutableList() }
     val pairedLessons = remember(daySlots, dayHomework, knownSubjects) {
         val pool = dayHomework.toMutableList()
         val matched = daySlots.map { slot ->
@@ -911,7 +916,18 @@ private fun BoardPersonDetailView(
                     subtitle = "${slot.startTime} – ${slot.endTime} • ${ScheduleSeed.formatRoom(slot.room)}",
                     homework = hw,
                     onCopy = hw?.let { h ->
-                        { onCopyLesson(selectedDate, slot.subjectName, h.text, h.photoKeys) }
+                        {
+                            onCopyLesson(
+                                selectedDate,
+                                slot.lessonNumber,
+                                slot.startTime,
+                                slot.endTime,
+                                slot.room,
+                                slot.subjectName,
+                                h.text,
+                                h.photoKeys
+                            )
+                        }
                     },
                     onPreviewPhoto = onPreviewPhoto
                 )
@@ -932,7 +948,9 @@ private fun BoardPersonDetailView(
                         subjectName = note.subjectName,
                         subtitle = "Заметка",
                         homework = note,
-                        onCopy = { onCopyLesson(selectedDate, note.subjectName, note.text, note.photoKeys) },
+                        onCopy = {
+                            onCopyLesson(selectedDate, null, null, null, null, note.subjectName, note.text, note.photoKeys)
+                        },
                         onPreviewPhoto = onPreviewPhoto
                     )
                 }

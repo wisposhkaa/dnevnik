@@ -7,6 +7,8 @@ import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import ru.school93.diary.board.SupabaseBoardPrefs
+import ru.school93.diary.board.SupabaseBoardSync
 import ru.school93.diary.data.DiaryDatabase
 import ru.school93.diary.data.ScheduleOverrideManager
 import ru.school93.diary.widgets.WidgetUpdateHelper
@@ -27,6 +29,9 @@ class UndoScheduleReceiver : BroadcastReceiver() {
                         "Отменено обновление на $restoredDate"
                     )
                     WidgetUpdateHelper.refreshAll(context)
+                    if (SupabaseBoardPrefs.isSharingEnabled(context)) {
+                        SupabaseBoardSync.pushNow(context)
+                    }
                 }
                 if (notifId != -1) {
                     NotificationManagerCompat.from(context).cancel(notifId)

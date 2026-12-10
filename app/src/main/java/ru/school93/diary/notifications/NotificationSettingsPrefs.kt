@@ -15,6 +15,21 @@ object NotificationSettingsPrefs {
     private const val KEY_LAST_SIG = "last_sig"
     private const val KEY_LAST_SIG_TIME = "last_sig_time"
     private const val KEY_LAST_STATUS = "last_status"
+    private const val KEY_LISTENER_FEATURE = "listener_feature_enabled"
+
+    fun isListenerFeatureEnabled(context: Context): Boolean {
+        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (sp.contains(KEY_LISTENER_FEATURE)) {
+            return sp.getBoolean(KEY_LISTENER_FEATURE, false)
+        }
+        return !getMonitoredPackage(context).isNullOrBlank() || isNotificationListenerEnabled(context)
+    }
+
+    fun setListenerFeatureEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_LISTENER_FEATURE, enabled)
+            .apply()
+    }
 
     fun getMonitoredPackage(context: Context): String? =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
