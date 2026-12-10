@@ -100,8 +100,14 @@ class DiaryLogicTest {
     fun githubUpdaterComparesSemanticVersionsCorrectly() {
         assertTrue(GitHubUpdater.isRemoteNewer("1.3", "1.2"))
         assertTrue(GitHubUpdater.isRemoteNewer("v2.0.0", "1.9.5"))
+        assertTrue(GitHubUpdater.isRemoteNewer("1.9.1", "1.9"))
+        assertTrue(GitHubUpdater.isRemoteNewer("1.9", "1.8.1"))
         assertFalse(GitHubUpdater.isRemoteNewer("1.2", "1.2"))
         assertFalse(GitHubUpdater.isRemoteNewer("1.1.9", "1.2"))
+        assertEquals(
+            "v1.9.1",
+            GitHubUpdater.extractTagFromLocation("https://github.com/wisposhkaa/dnevnik/releases/tag/v1.9.1")
+        )
     }
 
     @Test
