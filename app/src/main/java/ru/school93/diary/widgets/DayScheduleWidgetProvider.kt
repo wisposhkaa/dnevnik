@@ -28,6 +28,7 @@ class DayScheduleWidgetProvider : AppWidgetProvider() {
                 for (widgetId in appWidgetIds) {
                     updateSingleWidget(context, appWidgetManager, widgetId)
                 }
+            } catch (_: Throwable) {
             } finally {
                 pendingResult.finish()
             }
@@ -47,6 +48,7 @@ class DayScheduleWidgetProvider : AppWidgetProvider() {
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
                         updateSingleWidget(context, mgr, widgetId)
+                    } catch (_: Throwable) {
                     } finally {
                         pendingResult.finish()
                     }
@@ -149,9 +151,11 @@ private class DayScheduleFactory(
     override fun onCreate() {}
 
     override fun onDataSetChanged() {
-        snapshot = runBlocking(Dispatchers.IO) {
-            WidgetDataLoader.loadDaySnapshot(context, widgetId)
-        }
+        snapshot = runCatching {
+            runBlocking(Dispatchers.IO) {
+                WidgetDataLoader.loadDaySnapshot(context, widgetId)
+            }
+        }.getOrNull()
     }
 
     override fun onDestroy() {

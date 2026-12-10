@@ -32,14 +32,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
+import ru.school93.diary.data.BellSchedulePrefs
 import ru.school93.diary.notifications.NotificationFeedbackHelper
 import ru.school93.diary.notifications.NotificationSettingsPrefs
 import ru.school93.diary.notifications.SelfMaxNotificationListener
 import ru.school93.diary.sync.WifiSyncService
 import ru.school93.diary.ui.ActiveHomeworkModal
+import ru.school93.diary.ui.BellScheduleEditorScreen
 import ru.school93.diary.ui.DiaryTheme
 import ru.school93.diary.ui.DiaryViewModel
 import ru.school93.diary.ui.FullscreenPhotoDialog
+import ru.school93.diary.ui.HomeworkBoardScreen
 import ru.school93.diary.ui.HomeworkEditorSheet
 import ru.school93.diary.ui.MainScreen
 import ru.school93.diary.ui.NotificationSettingsScreen
@@ -52,8 +55,10 @@ import java.time.LocalDate
 
 private enum class SubScreen {
     NONE,
+    HOMEWORK_BOARD,
     SCHEDULE_EDITOR,
-    NOTIFICATION_SETTINGS
+    NOTIFICATION_SETTINGS,
+    BELL_SCHEDULE_EDITOR
 }
 
 class MainActivity : ComponentActivity() {
@@ -63,6 +68,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        BellSchedulePrefs.init(this)
         handleIntentExtras(intent)
 
         WifiSyncService.applySyncMode(this)
@@ -122,6 +128,17 @@ class MainActivity : ComponentActivity() {
                         label = "subScreenTransition"
                     ) { currentSubScreen ->
                     when (currentSubScreen) {
+                        SubScreen.HOMEWORK_BOARD -> {
+                            BackHandler { subScreen = SubScreen.NONE }
+                            HomeworkBoardScreen(
+                                subjectNames = state.subjectNames,
+                                onBack = { subScreen = SubScreen.NONE },
+                                onCopyLessonHomework = diaryViewModel::copySharedLessonToOwnDiary,
+                                onCopyDaySchedule = diaryViewModel::copySharedDayScheduleToOwn,
+                                onPreviewPhoto = { path -> previewPhotoPath = path }
+                            )
+                        }
+
                         SubScreen.SCHEDULE_EDITOR -> {
                             BackHandler { subScreen = SubScreen.NONE }
                             ScheduleEditorScreen(
@@ -137,7 +154,19 @@ class MainActivity : ComponentActivity() {
                         SubScreen.NOTIFICATION_SETTINGS -> {
                             BackHandler { subScreen = SubScreen.NONE }
                             NotificationSettingsScreen(
-                                onBack = { subScreen = SubScreen.NONE }
+                                onBack = { subScreen = SubScreen.NONE },
+                                onOpenBellScheduleEditor = { subScreen = SubScreen.BELL_SCHEDULE_EDITOR }
+                            )
+                        }
+
+                        SubScreen.BELL_SCHEDULE_EDITOR -> {
+                            BackHandler { subScreen = SubScreen.NOTIFICATION_SETTINGS }
+                            BellScheduleEditorScreen(
+                                initialDayOfWeek = state.selectedDayOfWeek,
+                                onBack = { subScreen = SubScreen.NOTIFICATION_SETTINGS },
+                                onSaveDayBells = diaryViewModel::saveBellScheduleForDay,
+                                onResetDayBells = diaryViewModel::resetBellScheduleForDay,
+                                onApplyDayToAll = diaryViewModel::applyBellScheduleToAllDays
                             )
                         }
 
@@ -148,6 +177,7 @@ class MainActivity : ComponentActivity() {
                                 onNextWeek = diaryViewModel::nextWeek,
                                 onJumpToCurrentWeek = diaryViewModel::jumpToCurrentWeek,
                                 onSelectDay = diaryViewModel::selectDay,
+                                onOpenBoard = { subScreen = SubScreen.HOMEWORK_BOARD },
                                 onOpenScheduleEditor = { subScreen = SubScreen.SCHEDULE_EDITOR },
                                 onOpenNotificationSettings = { subScreen = SubScreen.NOTIFICATION_SETTINGS },
                                 onClickScheduledLesson = { lessonUi ->

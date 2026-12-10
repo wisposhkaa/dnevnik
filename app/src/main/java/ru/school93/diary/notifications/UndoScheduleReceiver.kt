@@ -31,6 +31,7 @@ class UndoScheduleReceiver : BroadcastReceiver() {
                 if (notifId != -1) {
                     NotificationManagerCompat.from(context).cancel(notifId)
                 }
+            } catch (_: Throwable) {
             } finally {
                 pendingResult.finish()
             }

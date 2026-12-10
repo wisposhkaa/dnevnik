@@ -27,14 +27,25 @@ class WifiSyncService : Service() {
         ensureChannel(this)
         val notification = buildNotification(this, connected = false)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTIF_ID, notification)
+        val started = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            } else {
+                startForeground(NOTIF_ID, notification)
+            }
+        }.isSuccess
+        if (!started) {
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         WifiSyncServer.ensureStarted(applicationContext)
-        return START_STICKY
+        return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopSelf()
+        super.onTimeout(startId, fgsType)
     }
 
     override fun onDestroy() {

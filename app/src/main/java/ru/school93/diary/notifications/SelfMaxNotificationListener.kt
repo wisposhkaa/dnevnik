@@ -4,11 +4,13 @@ import android.app.Notification
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import ru.school93.diary.data.BellSchedulePrefs
 import ru.school93.diary.data.DiaryDatabase
 import ru.school93.diary.data.ScheduleOverrideManager
 import ru.school93.diary.widgets.WidgetUpdateHelper
@@ -19,7 +21,8 @@ import java.time.format.DateTimeFormatter
 
 class SelfMaxNotificationListener : NotificationListenerService() {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val exceptionHandler = CoroutineExceptionHandler { _, _ -> }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
 
     override fun onDestroy() {
         scope.cancel()
@@ -44,58 +47,61 @@ class SelfMaxNotificationListener : NotificationListenerService() {
         val timeStamp = receivedAt.format(DateTimeFormatter.ofPattern("HH:mm"))
 
         scope.launch {
-            val db = DiaryDatabase.getInstance(applicationContext)
-            db.ensureSeeded()
-            val dao = db.diaryDao()
-            val baseSlots = dao.getAllScheduleSlotsSync()
-            val knownSubjects = dao.getAllSubjectsSync().map { it.name }
+            runCatching {
+                BellSchedulePrefs.init(applicationContext)
+                val db = DiaryDatabase.getInstance(applicationContext)
+                db.ensureSeeded()
+                val dao = db.diaryDao()
+                val baseSlots = dao.getAllScheduleSlotsSync()
+                val knownSubjects = dao.getAllSubjectsSync().map { it.name }
 
-            val bestParsed = candidates
-                .mapNotNull { candidate ->
-                    ScheduleMessageParser.parse(candidate, receivedAt, baseSlots, knownSubjects)
-                }
-                .maxWithOrNull(
-                    compareBy<ParsedScheduleMessage>(
-                        { if (!it.isIncomplete) 1 else 0 },
-                        { it.lessons.size }
+                val bestParsed = candidates
+                    .mapNotNull { candidate ->
+                        ScheduleMessageParser.parse(candidate, receivedAt, baseSlots, knownSubjects)
+                    }
+                    .maxWithOrNull(
+                        compareBy<ParsedScheduleMessage>(
+                            { if (!it.isIncomplete) 1 else 0 },
+                            { it.lessons.size }
+                        )
                     )
+
+                if (bestParsed == null) {
+                    if (!isGroupSummary) {
+                        val preview = candidates.maxByOrNull { it.length }.orEmpty().replace('\n', ' ').take(70)
+                        NotificationSettingsPrefs.setLastStatus(
+                            applicationContext,
+                            "[$timeStamp] Пуш получен, но это не список уроков: «$preview»"
+                        )
+                    }
+                    return@runCatching
+                }
+
+                val signature = buildString {
+                    append(bestParsed.targetDate)
+                    append('|')
+                    append(bestParsed.isIncomplete)
+                    append('|')
+                    bestParsed.lessons.forEach {
+                        append("${it.lessonNumber}:${it.subjectName}:${it.room};")
+                    }
+                }
+
+                if (NotificationSettingsPrefs.isDuplicateRecently(applicationContext, signature)) {
+                    return@runCatching
+                }
+                NotificationSettingsPrefs.recordSignature(applicationContext, signature)
+
+                val result = ScheduleOverrideManager.applyParsedSchedule(dao, bestParsed)
+                val statusSuffix = if (result.isIncomplete) " (неполное)" else ""
+                NotificationSettingsPrefs.setLastStatus(
+                    applicationContext,
+                    "[$timeStamp] Обновлено ${result.targetDate}: ${result.lessonCount} ур.$statusSuffix"
                 )
 
-            if (bestParsed == null) {
-                if (!isGroupSummary) {
-                    val preview = candidates.maxByOrNull { it.length }.orEmpty().replace('\n', ' ').take(70)
-                    NotificationSettingsPrefs.setLastStatus(
-                        applicationContext,
-                        "[$timeStamp] Пуш получен, но это не список уроков: «$preview»"
-                    )
-                }
-                return@launch
+                WidgetUpdateHelper.refreshAll(applicationContext)
+                NotificationFeedbackHelper.showScheduleUpdated(applicationContext, result)
             }
-
-            val signature = buildString {
-                append(bestParsed.targetDate)
-                append('|')
-                append(bestParsed.isIncomplete)
-                append('|')
-                bestParsed.lessons.forEach {
-                    append("${it.lessonNumber}:${it.subjectName}:${it.room};")
-                }
-            }
-
-            if (NotificationSettingsPrefs.isDuplicateRecently(applicationContext, signature)) {
-                return@launch
-            }
-            NotificationSettingsPrefs.recordSignature(applicationContext, signature)
-
-            val result = ScheduleOverrideManager.applyParsedSchedule(dao, bestParsed)
-            val statusSuffix = if (result.isIncomplete) " (неполное)" else ""
-            NotificationSettingsPrefs.setLastStatus(
-                applicationContext,
-                "[$timeStamp] Обновлено ${result.targetDate}: ${result.lessonCount} ур.$statusSuffix"
-            )
-
-            WidgetUpdateHelper.refreshAll(applicationContext)
-            NotificationFeedbackHelper.showScheduleUpdated(applicationContext, result)
         }
     }
 

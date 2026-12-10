@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.school93.diary.board.SupabaseBoardClient
+import ru.school93.diary.data.BellSchedulePrefs
 import ru.school93.diary.data.DayOverrideMetaEntity
 import ru.school93.diary.data.DayOverrideSlotEntity
 import ru.school93.diary.data.DiaryDatabase
@@ -94,6 +96,7 @@ class DiaryViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     init {
+        BellSchedulePrefs.init(application)
         viewModelScope.launch(Dispatchers.IO) {
             db.ensureSeeded()
         }
@@ -590,5 +593,148 @@ class DiaryViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun importPickedPhotos(uris: List<Uri>): List<String> = withContext(Dispatchers.IO) {
         val app = getApplication<Application>()
         uris.mapNotNull { PhotoStorage.copyFromUri(app, it) }
+    }
+
+    fun saveBellScheduleForDay(dayOfWeek: Int, bells: Map<Int, Pair<String, String>>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            BellSchedulePrefs.saveBellsForDay(app, dayOfWeek, bells)
+            syncSlotTimesWithBells(setOf(dayOfWeek))
+            WidgetUpdateHelper.refreshAll(app)
+        }
+    }
+
+    fun resetBellScheduleForDay(dayOfWeek: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            BellSchedulePrefs.resetDay(app, dayOfWeek)
+            syncSlotTimesWithBells(setOf(dayOfWeek))
+            WidgetUpdateHelper.refreshAll(app)
+        }
+    }
+
+    fun applyBellScheduleToAllDays(bells: Map<Int, Pair<String, String>>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            BellSchedulePrefs.applyToAllDays(app, bells)
+            syncSlotTimesWithBells((1..6).toSet())
+            WidgetUpdateHelper.refreshAll(app)
+        }
+    }
+
+    private suspend fun syncSlotTimesWithBells(daysOfWeek: Set<Int>) {
+        val app = getApplication<Application>()
+        val slots = dao.getAllScheduleSlotsSync()
+        for (slot in slots) {
+            if (slot.dayOfWeek !in daysOfWeek) continue
+            val (s, e) = BellSchedulePrefs.getTimeFor(app, slot.lessonNumber, slot.dayOfWeek)
+            if (slot.startTime != s || slot.endTime != e) {
+                dao.upsertScheduleSlot(slot.copy(startTime = s, endTime = e))
+            }
+        }
+        val todayStr = LocalDate.now().toString()
+        val futureOverrides = dao.getOverridesFromDateSync(todayStr)
+        for (ov in futureOverrides) {
+            val dow = runCatching { LocalDate.parse(ov.date).dayOfWeek.value }.getOrNull() ?: continue
+            if (dow !in daysOfWeek) continue
+            val (s, e) = BellSchedulePrefs.getTimeFor(app, ov.lessonNumber, dow)
+            if (ov.startTime != s || ov.endTime != e) {
+                dao.upsertOverrideSlot(ov.copy(startTime = s, endTime = e))
+            }
+        }
+    }
+
+    suspend fun copySharedLessonToOwnDiary(
+        date: LocalDate,
+        subjectName: String,
+        text: String,
+        photoKeys: List<String>
+    ): Boolean = withContext(Dispatchers.IO) {
+        val cleanSubject = subjectName.trim()
+        val cleanText = text.trim()
+        if (cleanSubject.isEmpty() || (cleanText.isEmpty() && photoKeys.isEmpty())) return@withContext false
+
+        val app = getApplication<Application>()
+        db.ensureSeeded()
+        val knownSubjects = dao.getAllSubjectsSync().map { it.name }.ifEmpty { ScheduleSeed.builtInSubjects }
+        val canonicalSubject = SubjectNormalizer.normalizeSubject(cleanSubject, knownSubjects)
+        dao.insertSubject(SubjectEntity(name = canonicalSubject, isBuiltIn = false))
+
+        val importedPhotos = photoKeys.mapNotNull { key ->
+            val cached = SupabaseBoardClient.downloadPhotoToCache(app, key) ?: return@mapNotNull null
+            PhotoStorage.copyFromUri(app, android.net.Uri.fromFile(cached))
+        }
+
+        val dateStr = date.toString()
+        val existingOnDate = dao.getHomeworkForDateSync(dateStr).firstOrNull {
+            !it.isDone && SubjectNormalizer.areEquivalent(it.subjectName, canonicalSubject, knownSubjects)
+        }
+
+        val matchedSlotId = if (dao.getOverridesForDateSync(dateStr).isEmpty()) {
+            dao.getScheduleSlotsForDaySync(date.dayOfWeek.value).firstOrNull {
+                SubjectNormalizer.areEquivalent(it.subjectName, canonicalSubject, knownSubjects)
+            }?.id
+        } else null
+
+        if (existingOnDate != null) {
+            val mergedText = listOf(existingOnDate.text.trim(), cleanText)
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .joinToString("\n—\n")
+            val mergedPhotos = (existingOnDate.photoPaths() + importedPhotos).distinct()
+            dao.upsertHomework(
+                existingOnDate.copy(
+                    text = mergedText,
+                    photoPathsSerialized = HomeworkEntryEntity.serializePhotos(mergedPhotos)
+                )
+            )
+        } else {
+            dao.upsertHomework(
+                HomeworkEntryEntity(
+                    date = dateStr,
+                    scheduleSlotId = matchedSlotId,
+                    subjectName = canonicalSubject,
+                    text = cleanText,
+                    photoPathsSerialized = HomeworkEntryEntity.serializePhotos(importedPhotos),
+                    isDone = false
+                )
+            )
+        }
+        WidgetUpdateHelper.refreshAll(app)
+        true
+    }
+
+    suspend fun copySharedDayScheduleToOwn(
+        date: LocalDate,
+        lessons: List<DayOverrideSlotEntity>
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (lessons.isEmpty()) return@withContext false
+        val app = getApplication<Application>()
+        db.ensureSeeded()
+        val dateStr = date.toString()
+        lessons.forEach { dao.insertSubject(SubjectEntity(name = it.subjectName, isBuiltIn = false)) }
+        dao.deleteOverridesForDate(dateStr)
+        dao.insertOverrideSlots(
+            lessons.sortedBy { it.lessonNumber }.map {
+                DayOverrideSlotEntity(
+                    id = 0L,
+                    date = dateStr,
+                    lessonNumber = it.lessonNumber,
+                    startTime = it.startTime,
+                    endTime = it.endTime,
+                    subjectName = it.subjectName,
+                    room = it.room
+                )
+            }
+        )
+        dao.upsertOverrideMeta(
+            DayOverrideMetaEntity(
+                date = dateStr,
+                isIncomplete = false,
+                rawPreview = "Скопировано из Доски ДЗ"
+            )
+        )
+        WidgetUpdateHelper.refreshAll(app)
+        true
     }
 }

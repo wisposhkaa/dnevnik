@@ -2,8 +2,11 @@ package ru.school93.diary
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import ru.school93.diary.board.MyBoardProfile
+import ru.school93.diary.data.BellSchedulePrefs
 import ru.school93.diary.data.HomeworkEntryEntity
 import ru.school93.diary.data.ScheduleSeed
 import ru.school93.diary.updates.GitHubUpdater
@@ -99,5 +102,28 @@ class DiaryLogicTest {
         assertTrue(GitHubUpdater.isRemoteNewer("v2.0.0", "1.9.5"))
         assertFalse(GitHubUpdater.isRemoteNewer("1.2", "1.2"))
         assertFalse(GitHubUpdater.isRemoteNewer("1.1.9", "1.2"))
+    }
+
+    @Test
+    fun bellScheduleNormalizationAndCustomLookupWork() {
+        assertEquals("08:40", BellSchedulePrefs.normalizeTimeOrNull("8:40"))
+        assertEquals("09:05", BellSchedulePrefs.normalizeTimeOrNull("9.5"))
+        assertNull(BellSchedulePrefs.normalizeTimeOrNull("25:00"))
+        assertNull(BellSchedulePrefs.normalizeTimeOrNull("12:60"))
+        assertEquals("09:20", BellSchedulePrefs.plusMinutes("08:40", 40))
+        assertEquals(45L, BellSchedulePrefs.durationMinutes("08:00", "08:45"))
+
+        try {
+            ScheduleSeed.customTimeLookup = { num, dow ->
+                if (dow == 1 && num == 1) ("09:00" to "09:45") else null
+            }
+            assertEquals("09:00" to "09:45", ScheduleSeed.defaultTimeFor(1, dayOfWeek = 1))
+            assertEquals("08:40" to "09:20", ScheduleSeed.defaultTimeFor(1, dayOfWeek = 2))
+        } finally {
+            ScheduleSeed.customTimeLookup = null
+        }
+
+        assertFalse(MyBoardProfile(grade = 9, classLetter = "А", firstName = "", lastName = "Иванов").isComplete())
+        assertTrue(MyBoardProfile(grade = 9, classLetter = "А", firstName = "Иван", lastName = "Иванов").isComplete())
     }
 }

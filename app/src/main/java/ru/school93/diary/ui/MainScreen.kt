@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditCalendar
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.PostAdd
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Today
@@ -102,6 +103,7 @@ fun MainScreen(
     onNextWeek: () -> Unit,
     onJumpToCurrentWeek: () -> Unit,
     onSelectDay: (Int) -> Unit,
+    onOpenBoard: () -> Unit,
     onOpenScheduleEditor: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onClickScheduledLesson: (EffectiveLessonUi) -> Unit,
@@ -180,6 +182,12 @@ fun MainScreen(
                         }
                     }
 
+                    IconButton(onClick = onOpenBoard) {
+                        Icon(
+                            Icons.Outlined.Groups,
+                            contentDescription = "Доска ДЗ"
+                        )
+                    }
                     IconButton(onClick = onOpenScheduleEditor) {
                         Icon(
                             Icons.Outlined.EditCalendar,

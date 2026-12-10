@@ -79,7 +79,8 @@ data class InstalledAppItem(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotificationSettingsScreen(
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenBellScheduleEditor: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -200,7 +201,9 @@ fun NotificationSettingsScreen(
                     )
                     Button(
                         onClick = {
-                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            }
                         }
                     ) {
                         Text(if (listenerEnabled) "Настройки доступа" else "Включить доступ")
@@ -232,7 +235,23 @@ fun NotificationSettingsScreen(
                 }
             }
 
-            // 3. Monitored app selector
+            // 3. Bell schedule per day
+            SettingsCard {
+                Text(
+                    text = "Расписание звонков",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = "Отдельная сетка звонков для каждого дня недели (Пн–Сб). При изменении время уроков обновится автоматически.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(onClick = onOpenBellScheduleEditor) {
+                    Text("Настроить звонки (Пн–Сб)")
+                }
+            }
+
+            // 4. Monitored app selector
             SettingsCard {
                 Text(
                     text = "Выбор приложения для отслеживания пушей",

@@ -13,10 +13,12 @@ android {
         applicationId = "ru.school93.diary"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.8.1"
+        versionCode = 13
+        versionName = "1.9"
 
         buildConfigField("String", "GITHUB_REPO", "\"wisposhkaa/dnevnik\"")
+        buildConfigField("String", "SUPABASE_URL", "\"https://ssmxbbtaqtyryrvrgjvk.supabase.co\"")
+        buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_rflxBikqp4H6rWUrefXawA_oRhRG1Vn\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
