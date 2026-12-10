@@ -763,38 +763,4 @@ class DiaryViewModel(application: Application) : AndroidViewModel(application) {
         WidgetUpdateHelper.refreshAll(app)
         true
     }
-
-    suspend fun copySharedDayScheduleToOwn(
-        date: LocalDate,
-        lessons: List<DayOverrideSlotEntity>
-    ): Boolean = withContext(Dispatchers.IO) {
-        if (lessons.isEmpty()) return@withContext false
-        val app = getApplication<Application>()
-        db.ensureSeeded()
-        val dateStr = date.toString()
-        lessons.forEach { dao.insertSubject(SubjectEntity(name = it.subjectName, isBuiltIn = false)) }
-        dao.deleteOverridesForDate(dateStr)
-        dao.insertOverrideSlots(
-            lessons.sortedBy { it.lessonNumber }.map {
-                DayOverrideSlotEntity(
-                    id = 0L,
-                    date = dateStr,
-                    lessonNumber = it.lessonNumber,
-                    startTime = it.startTime,
-                    endTime = it.endTime,
-                    subjectName = it.subjectName,
-                    room = it.room
-                )
-            }
-        )
-        dao.upsertOverrideMeta(
-            DayOverrideMetaEntity(
-                date = dateStr,
-                isIncomplete = false,
-                rawPreview = "Скопировано из Доски ДЗ"
-            )
-        )
-        WidgetUpdateHelper.refreshAll(app)
-        true
-    }
 }

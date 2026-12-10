@@ -118,7 +118,6 @@ fun HomeworkBoardScreen(
         text: String,
         photoKeys: List<String>
     ) -> Boolean,
-    onCopyDaySchedule: suspend (date: LocalDate, lessons: List<DayOverrideSlotEntity>) -> Boolean,
     onPreviewPhoto: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -493,14 +492,6 @@ fun HomeworkBoardScreen(
                             )
                         }
                     },
-                    onCopyDaySchedule = { date, lessons ->
-                        scope.launch {
-                            val ok = onCopyDaySchedule(date, lessons)
-                            snackbarHostState.showSnackbar(
-                                if (ok) "Расписание на $date скопировано к себе" else "Нет уроков для копирования"
-                            )
-                        }
-                    },
                     onPreviewPhoto = onPreviewPhoto
                 )
             }
@@ -712,7 +703,6 @@ private fun BoardPersonDetailView(
         text: String,
         photoKeys: List<String>
     ) -> Unit,
-    onCopyDaySchedule: (date: LocalDate, lessons: List<DayOverrideSlotEntity>) -> Unit,
     onPreviewPhoto: (String) -> Unit
 ) {
     if (loading) {
@@ -881,21 +871,10 @@ private fun BoardPersonDetailView(
         ) {
             item(key = "day_actions") {
                 val dateLabel = selectedDate.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("ru")))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = dateLabel.replaceFirstChar { it.uppercase() },
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    if (daySlots.isNotEmpty()) {
-                        OutlinedButton(
-                            onClick = { onCopyDaySchedule(selectedDate, daySlots) }
-                        ) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Скопировать уроки дня")
-                        }
-                    }
-                }
+                Text(
+                    text = dateLabel.replaceFirstChar { it.uppercase() },
+                    style = MaterialTheme.typography.titleMedium
+                )
             }
 
             if (lessonRows.isEmpty() && extraNotes.isEmpty()) {

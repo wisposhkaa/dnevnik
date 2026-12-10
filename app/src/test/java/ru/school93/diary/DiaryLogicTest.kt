@@ -9,6 +9,7 @@ import ru.school93.diary.board.MyBoardProfile
 import ru.school93.diary.data.BellSchedulePrefs
 import ru.school93.diary.data.HomeworkEntryEntity
 import ru.school93.diary.data.ScheduleSeed
+import ru.school93.diary.ui.AppThemePalette
 import ru.school93.diary.updates.GitHubUpdater
 import java.time.LocalDate
 
@@ -131,5 +132,19 @@ class DiaryLogicTest {
 
         assertFalse(MyBoardProfile(grade = 9, classLetter = "А", firstName = "", lastName = "Иванов").isComplete())
         assertTrue(MyBoardProfile(grade = 9, classLetter = "А", firstName = "Иван", lastName = "Иванов").isComplete())
+    }
+
+    @Test
+    fun themePaletteLookupCoversAllSevenColorsWithBlueFallback() {
+        assertEquals(7, AppThemePalette.entries.size)
+        assertEquals(AppThemePalette.RED, AppThemePalette.fromKey("red"))
+        assertEquals(AppThemePalette.PINK, AppThemePalette.fromKey("pink"))
+        assertEquals(AppThemePalette.GREEN, AppThemePalette.fromKey("green"))
+        assertEquals(AppThemePalette.YELLOW, AppThemePalette.fromKey("yellow"))
+        assertEquals(AppThemePalette.BLACK, AppThemePalette.fromKey("black"))
+        assertEquals(AppThemePalette.WHITE, AppThemePalette.fromKey("white"))
+        assertEquals(AppThemePalette.BLUE, AppThemePalette.fromKey("unknown"))
+        assertTrue(AppThemePalette.BLACK.isDarkEffective(systemDark = false))
+        assertFalse(AppThemePalette.WHITE.isDarkEffective(systemDark = true))
     }
 }
