@@ -121,9 +121,6 @@ fun MainScreen(
     var showPasteScheduleDialog by remember { mutableStateOf(false) }
     var showEditDayChoiceDialog by remember { mutableStateOf(false) }
 
-    val weekRangeText = remember(state.weekMonday) {
-        formatWeekRange(state.weekMonday)
-    }
     val today = remember { LocalDate.now() }
     val tomorrowTargetDate = remember(today) {
         today.plusDays(1).let { d -> if (d.dayOfWeek == java.time.DayOfWeek.SUNDAY) d.plusDays(1) else d }
@@ -138,20 +135,11 @@ fun MainScreen(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
                 title = {
-                    Column {
-                        Text(
-                            text = "dnevnik",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "9а • $weekRangeText",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Text(
+                        text = "dnevnik",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
                 },
                 actions = {
                     // Compact "+ ДЗ" pill right beside Schedule Editor and Settings
@@ -1092,18 +1080,5 @@ private fun HomeworkContentBlock(
                 }
             }
         }
-    }
-}
-
-private fun formatWeekRange(monday: LocalDate): String {
-    val saturday = monday.plusDays(5)
-    val ru = Locale("ru")
-    val sameMonth = monday.month == saturday.month
-    return if (sameMonth) {
-        val month = saturday.format(DateTimeFormatter.ofPattern("MMM", ru))
-        "${monday.dayOfMonth}–${saturday.dayOfMonth} $month ${saturday.year}"
-    } else {
-        val fmt = DateTimeFormatter.ofPattern("d MMM", ru)
-        "${monday.format(fmt)} – ${saturday.format(fmt)}"
     }
 }

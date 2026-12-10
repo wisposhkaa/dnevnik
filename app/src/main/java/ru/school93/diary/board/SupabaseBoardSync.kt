@@ -72,8 +72,8 @@ object SupabaseBoardSync {
         val dao = db.diaryDao()
 
         val today = LocalDate.now()
-        val ovFrom = today.minusDays(7).toString()
-        val ovTo = today.plusDays(30).toString()
+        val ovFrom = today.minusDays(14).toString()
+        val ovTo = today.plusDays(90).toString()
         val hwFrom = today.minusDays(14).toString()
         val hwTo = today.plusDays(90).toString()
 

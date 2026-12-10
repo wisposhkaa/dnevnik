@@ -38,7 +38,6 @@ import ru.school93.diary.notifications.NotificationSettingsPrefs
 import ru.school93.diary.notifications.SelfMaxNotificationListener
 import ru.school93.diary.sync.WifiSyncService
 import ru.school93.diary.ui.ActiveHomeworkModal
-import ru.school93.diary.ui.BellScheduleEditorScreen
 import ru.school93.diary.ui.DiaryTheme
 import ru.school93.diary.ui.DiaryViewModel
 import ru.school93.diary.ui.FullscreenPhotoDialog
@@ -57,8 +56,7 @@ private enum class SubScreen {
     NONE,
     HOMEWORK_BOARD,
     SCHEDULE_EDITOR,
-    NOTIFICATION_SETTINGS,
-    BELL_SCHEDULE_EDITOR
+    NOTIFICATION_SETTINGS
 }
 
 class MainActivity : ComponentActivity() {
@@ -151,26 +149,17 @@ class MainActivity : ComponentActivity() {
                                 initialDayOfWeek = state.selectedDayOfWeek,
                                 onBack = { subScreen = SubScreen.NONE },
                                 onSaveSlot = diaryViewModel::saveScheduleSlot,
-                                onDeleteSlot = diaryViewModel::deleteScheduleSlot
+                                onDeleteSlot = diaryViewModel::deleteScheduleSlot,
+                                onSaveDayBells = diaryViewModel::saveBellScheduleForDay,
+                                onResetDayBells = diaryViewModel::resetBellScheduleForDay,
+                                onApplyDayToAllBells = diaryViewModel::applyBellScheduleToAllDays
                             )
                         }
 
                         SubScreen.NOTIFICATION_SETTINGS -> {
                             BackHandler { subScreen = SubScreen.NONE }
                             NotificationSettingsScreen(
-                                onBack = { subScreen = SubScreen.NONE },
-                                onOpenBellScheduleEditor = { subScreen = SubScreen.BELL_SCHEDULE_EDITOR }
-                            )
-                        }
-
-                        SubScreen.BELL_SCHEDULE_EDITOR -> {
-                            BackHandler { subScreen = SubScreen.NOTIFICATION_SETTINGS }
-                            BellScheduleEditorScreen(
-                                initialDayOfWeek = state.selectedDayOfWeek,
-                                onBack = { subScreen = SubScreen.NOTIFICATION_SETTINGS },
-                                onSaveDayBells = diaryViewModel::saveBellScheduleForDay,
-                                onResetDayBells = diaryViewModel::resetBellScheduleForDay,
-                                onApplyDayToAll = diaryViewModel::applyBellScheduleToAllDays
+                                onBack = { subScreen = SubScreen.NONE }
                             )
                         }
 
