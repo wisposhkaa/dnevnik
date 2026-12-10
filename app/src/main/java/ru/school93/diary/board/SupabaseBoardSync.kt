@@ -7,7 +7,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.school93.diary.data.BellSchedulePrefs
@@ -21,24 +24,37 @@ object SupabaseBoardSync {
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }
     )
     private var pendingJob: Job? = null
+    private val pushMutex = Mutex()
+    val isSyncing = MutableStateFlow(false)
+    val syncSequence = MutableStateFlow(0L)
 
     fun scheduleAutoPushIfEnabled(context: Context) {
         val appCtx = context.applicationContext
         if (!SupabaseBoardPrefs.isSharingEnabled(appCtx)) return
         pendingJob?.cancel()
         pendingJob = scope.launch {
-            delay(1_500L)
+            delay(350L)
             pushNow(appCtx)
         }
     }
 
-    suspend fun pushNow(context: Context): Result<Unit> {
+    suspend fun pushNow(context: Context): Result<Unit> = pushMutex.withLock {
         val appCtx = context.applicationContext
+        isSyncing.value = true
+        try {
+            pushInternal(appCtx)
+        } finally {
+            isSyncing.value = false
+        }
+    }
+
+    private suspend fun pushInternal(appCtx: Context): Result<Unit> {
         val profile = SupabaseBoardPrefs.getProfile(appCtx)
         if (!profile.sharingEnabled) {
             SupabaseBoardClient.upsertProfile(appCtx, profile)
             SupabaseBoardClient.deleteOwnSnapshot(appCtx)
             SupabaseBoardPrefs.setSyncStatus(appCtx, System.currentTimeMillis(), null)
+            syncSequence.value += 1L
             return Result.success(Unit)
         }
         if (!profile.isComplete()) {
@@ -168,6 +184,7 @@ object SupabaseBoardSync {
             homework = hwArr
         ).onSuccess {
             SupabaseBoardPrefs.setSyncStatus(appCtx, System.currentTimeMillis(), null)
+            syncSequence.value += 1L
         }.onFailure {
             SupabaseBoardPrefs.setSyncStatus(appCtx, null, it.message)
         }

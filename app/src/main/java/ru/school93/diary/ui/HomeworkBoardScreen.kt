@@ -36,12 +36,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PersonSearch
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -65,7 +62,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -80,7 +79,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import ru.school93.diary.board.MyBoardProfile
 import ru.school93.diary.board.SharedBoardProfile
@@ -106,21 +110,24 @@ fun HomeworkBoardScreen(
     onBack: () -> Unit,
     onCopyLessonHomework: suspend (date: LocalDate, subjectName: String, text: String, photoKeys: List<String>) -> Boolean,
     onCopyDaySchedule: suspend (date: LocalDate, lessons: List<DayOverrideSlotEntity>) -> Boolean,
-    onCopyBells: suspend (Map<Int, Map<Int, Pair<String, String>>>) -> Boolean,
     onPreviewPhoto: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var myProfile by remember { mutableStateOf(SupabaseBoardPrefs.getProfile(context)) }
+    val globalSyncing by SupabaseBoardSync.isSyncing.collectAsState()
+    val syncSeq by SupabaseBoardSync.syncSequence.collectAsState()
     var showProfileDialog by remember { mutableStateOf(false) }
     var pendingEnableAfterProfile by remember { mutableStateOf(false) }
 
     var profiles by remember { mutableStateOf<List<SharedBoardProfile>>(emptyList()) }
     var loadingList by remember { mutableStateOf(true) }
     var listError by remember { mutableStateOf<String?>(null) }
-    var syncingNow by remember { mutableStateOf(false) }
+    var togglingNow by remember { mutableStateOf(false) }
+    val syncingNow = globalSyncing || togglingNow
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedClassFilter by remember { mutableStateOf<String?>(null) }
@@ -130,32 +137,78 @@ fun HomeworkBoardScreen(
     var loadingDetail by remember { mutableStateOf(false) }
     var detailError by remember { mutableStateOf<String?>(null) }
 
-    fun reloadDirectory() {
-        scope.launch {
-            loadingList = true
-            listError = null
-            SupabaseBoardClient.fetchSharingProfiles(context)
-                .onSuccess { profiles = it }
-                .onFailure { listError = it.message ?: "Не удалось загрузить Доску ДЗ" }
-            loadingList = false
+    suspend fun fetchDirectoryNow(showSpinner: Boolean) {
+        if (showSpinner) loadingList = true
+        SupabaseBoardClient.fetchSharingProfiles(context)
+            .onSuccess {
+                profiles = it
+                listError = null
+            }
+            .onFailure {
+                if (profiles.isEmpty() || showSpinner) {
+                    listError = it.message ?: "Не удалось загрузить Доску ДЗ"
+                }
+            }
+        loadingList = false
+    }
+
+    suspend fun fetchPersonSnapshotNow(person: SharedBoardProfile, showSpinner: Boolean) {
+        if (showSpinner) {
+            loadingDetail = true
+            detailError = null
         }
+        SupabaseBoardClient.fetchSnapshot(context, person.id)
+            .onSuccess {
+                personSnapshot = it
+                detailError = null
+            }
+            .onFailure {
+                if (personSnapshot == null || showSpinner) {
+                    detailError = it.message ?: "Ошибка загрузки данных"
+                }
+            }
+        loadingDetail = false
     }
 
     fun openPerson(person: SharedBoardProfile) {
         selectedPerson = person
         personSnapshot = null
-        detailError = null
-        loadingDetail = true
-        scope.launch {
-            SupabaseBoardClient.fetchSnapshot(context, person.id)
-                .onSuccess { personSnapshot = it }
-                .onFailure { detailError = it.message ?: "Ошибка загрузки данных" }
-            loadingDetail = false
-        }
+        scope.launch { fetchPersonSnapshotNow(person, showSpinner = true) }
     }
 
     LaunchedEffect(Unit) {
-        reloadDirectory()
+        fetchDirectoryNow(showSpinner = true)
+    }
+
+    LaunchedEffect(syncSeq) {
+        if (syncSeq > 0L) {
+            val active = selectedPerson
+            if (active != null) fetchPersonSnapshotNow(active, showSpinner = false)
+            else fetchDirectoryNow(showSpinner = false)
+        }
+    }
+
+    LaunchedEffect(selectedPerson?.id) {
+        while (isActive) {
+            delay(5_000L)
+            val active = selectedPerson
+            if (active != null) fetchPersonSnapshotNow(active, showSpinner = false)
+            else fetchDirectoryNow(showSpinner = false)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, selectedPerson?.id) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                scope.launch {
+                    val active = selectedPerson
+                    if (active != null) fetchPersonSnapshotNow(active, showSpinner = false)
+                    else fetchDirectoryNow(showSpinner = false)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
     if (selectedPerson != null) {
@@ -208,16 +261,6 @@ fun HomeworkBoardScreen(
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Назад")
                     }
-                },
-                actions = {
-                    IconButton(
-                        onClick = {
-                            val person = selectedPerson
-                            if (person != null) openPerson(person) else reloadDirectory()
-                        }
-                    ) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "Обновить")
-                    }
                 }
             )
         }
@@ -269,10 +312,10 @@ fun HomeworkBoardScreen(
                                     myProfile = updated
                                     SupabaseBoardPrefs.saveProfile(context, updated)
                                     scope.launch {
-                                        syncingNow = true
+                                        togglingNow = true
                                         SupabaseBoardSync.pushNow(context)
                                             .onSuccess {
-                                                reloadDirectory()
+                                                fetchDirectoryNow(showSpinner = false)
                                                 snackbarHostState.showSnackbar(
                                                     if (enabled) "Твой дневник опубликован в Доске ДЗ"
                                                     else "Публикация отключена"
@@ -281,27 +324,13 @@ fun HomeworkBoardScreen(
                                             .onFailure { err ->
                                                 snackbarHostState.showSnackbar(err.message ?: "Ошибка синхронизации")
                                             }
-                                        syncingNow = false
+                                        togglingNow = false
                                     }
                                 }
                             },
                             onEditProfile = {
                                 pendingEnableAfterProfile = false
                                 showProfileDialog = true
-                            },
-                            onManualSync = {
-                                scope.launch {
-                                    syncingNow = true
-                                    SupabaseBoardSync.pushNow(context)
-                                        .onSuccess {
-                                            reloadDirectory()
-                                            snackbarHostState.showSnackbar("Данные обновлены в Доске ДЗ")
-                                        }
-                                        .onFailure { err ->
-                                            snackbarHostState.showSnackbar(err.message ?: "Ошибка отправки")
-                                        }
-                                    syncingNow = false
-                                }
                             }
                         )
                     }
@@ -468,14 +497,6 @@ fun HomeworkBoardScreen(
                             )
                         }
                     },
-                    onCopyBells = { bells ->
-                        scope.launch {
-                            val ok = onCopyBells(bells)
-                            snackbarHostState.showSnackbar(
-                                if (ok) "Расписание звонков скопировано в Настройки" else "У пользователя стандартные звонки"
-                            )
-                        }
-                    },
                     onPreviewPhoto = onPreviewPhoto
                 )
             }
@@ -496,10 +517,10 @@ fun HomeworkBoardScreen(
                 showProfileDialog = false
                 pendingEnableAfterProfile = false
                 scope.launch {
-                    syncingNow = true
+                    togglingNow = true
                     SupabaseBoardSync.pushNow(context)
                         .onSuccess {
-                            reloadDirectory()
+                            fetchDirectoryNow(showSpinner = false)
                             snackbarHostState.showSnackbar(
                                 if (withShare.sharingEnabled) "Профиль сохранён и опубликован" else "Профиль сохранён"
                             )
@@ -507,7 +528,7 @@ fun HomeworkBoardScreen(
                         .onFailure { err ->
                             snackbarHostState.showSnackbar(err.message ?: "Ошибка публикации")
                         }
-                    syncingNow = false
+                    togglingNow = false
                 }
             }
         )
@@ -519,8 +540,7 @@ private fun MySharingCard(
     profile: MyBoardProfile,
     syncing: Boolean,
     onToggleSharing: (Boolean) -> Unit,
-    onEditProfile: () -> Unit,
-    onManualSync: () -> Unit
+    onEditProfile: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -566,18 +586,21 @@ private fun MySharingCard(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedButton(onClick = onEditProfile) {
                     Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Профиль")
                 }
                 if (profile.sharingEnabled) {
-                    Button(enabled = !syncing, onClick = onManualSync) {
-                        Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Отправить сейчас")
-                    }
+                    Text(
+                        text = if (syncing) "Обновление..." else "Автообновление при каждом изменении",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -684,7 +707,6 @@ private fun BoardPersonDetailView(
     knownSubjects: List<String>,
     onCopyLesson: (date: LocalDate, subjectName: String, text: String, photoKeys: List<String>) -> Unit,
     onCopyDaySchedule: (date: LocalDate, lessons: List<DayOverrideSlotEntity>) -> Unit,
-    onCopyBells: (Map<Int, Map<Int, Pair<String, String>>>) -> Unit,
     onPreviewPhoto: (String) -> Unit
 ) {
     if (loading) {
@@ -859,27 +881,13 @@ private fun BoardPersonDetailView(
                         text = dateLabel.replaceFirstChar { it.uppercase() },
                         style = MaterialTheme.typography.titleMedium
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.horizontalScroll(rememberScrollState())
-                    ) {
-                        if (daySlots.isNotEmpty()) {
-                            OutlinedButton(
-                                onClick = { onCopyDaySchedule(selectedDate, daySlots) }
-                            ) {
-                                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Скопировать уроки дня")
-                            }
-                        }
-                        if (snapshot.bellSchedule.isNotEmpty()) {
-                            OutlinedButton(
-                                onClick = { onCopyBells(snapshot.bellSchedule) }
-                            ) {
-                                Icon(Icons.Outlined.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Скопировать звонки")
-                            }
+                    if (daySlots.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = { onCopyDaySchedule(selectedDate, daySlots) }
+                        ) {
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Скопировать уроки дня")
                         }
                     }
                 }

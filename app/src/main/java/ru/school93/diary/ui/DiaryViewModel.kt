@@ -737,18 +737,4 @@ class DiaryViewModel(application: Application) : AndroidViewModel(application) {
         WidgetUpdateHelper.refreshAll(app)
         true
     }
-
-    suspend fun copySharedBellsToOwn(bellSchedule: Map<Int, Map<Int, Pair<String, String>>>): Boolean =
-        withContext(Dispatchers.IO) {
-            if (bellSchedule.isEmpty()) return@withContext false
-            val app = getApplication<Application>()
-            bellSchedule.forEach { (dow, map) ->
-                if (dow in 1..6 && map.isNotEmpty()) {
-                    BellSchedulePrefs.saveBellsForDay(app, dow, map)
-                }
-            }
-            syncSlotTimesWithBells(bellSchedule.keys)
-            WidgetUpdateHelper.refreshAll(app)
-            true
-        }
 }

@@ -135,7 +135,6 @@ class MainActivity : ComponentActivity() {
                                 onBack = { subScreen = SubScreen.NONE },
                                 onCopyLessonHomework = diaryViewModel::copySharedLessonToOwnDiary,
                                 onCopyDaySchedule = diaryViewModel::copySharedDayScheduleToOwn,
-                                onCopyBells = diaryViewModel::copySharedBellsToOwn,
                                 onPreviewPhoto = { path -> previewPhotoPath = path }
                             )
                         }
