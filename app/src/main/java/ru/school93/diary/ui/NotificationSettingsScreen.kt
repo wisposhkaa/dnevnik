@@ -65,6 +65,7 @@ import kotlinx.coroutines.launch
 import ru.school93.diary.BuildConfig
 import ru.school93.diary.notifications.NotificationFeedbackHelper
 import ru.school93.diary.notifications.NotificationSettingsPrefs
+import ru.school93.diary.notifications.SelfMaxNotificationListener
 import ru.school93.diary.sync.WifiSyncPrefs
 import ru.school93.diary.sync.WifiSyncService
 import ru.school93.diary.updates.AvailableUpdate
@@ -89,6 +90,13 @@ fun NotificationSettingsScreen(
     var listenerEnabled by remember {
         mutableStateOf(NotificationSettingsPrefs.isNotificationListenerEnabled(context))
     }
+    var listenerBound by remember {
+        mutableStateOf(SelfMaxNotificationListener.isListenerBound)
+    }
+    var ignoringBattery by remember {
+        mutableStateOf(NotificationSettingsPrefs.isIgnoringBatteryOptimizations(context))
+    }
+    val isXiaomiOrPoco = remember { NotificationSettingsPrefs.isXiaomiOrPocoDevice() }
     var postGranted by remember {
         mutableStateOf(NotificationFeedbackHelper.hasPostNotificationPermission(context))
     }
@@ -128,6 +136,8 @@ fun NotificationSettingsScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 listenerEnabled = NotificationSettingsPrefs.isNotificationListenerEnabled(context)
+                listenerBound = SelfMaxNotificationListener.isListenerBound
+                ignoringBattery = NotificationSettingsPrefs.isIgnoringBatteryOptimizations(context)
                 postGranted = NotificationFeedbackHelper.hasPostNotificationPermission(context)
                 lastStatus = NotificationSettingsPrefs.getLastStatus(context)
                 hasWifi = WifiSyncPrefs.isWifiConnected(context)
@@ -183,30 +193,83 @@ fun NotificationSettingsScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = if (listenerEnabled) Icons.Outlined.CheckCircle else Icons.Outlined.WarningAmber,
+                            imageVector = if (listenerEnabled && listenerBound) Icons.Outlined.CheckCircle else Icons.Outlined.WarningAmber,
                             contentDescription = null,
-                            tint = if (listenerEnabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+                            tint = if (listenerEnabled && listenerBound) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = if (listenerEnabled) "Доступ к уведомлениям включён" else "Нужен доступ к уведомлениям",
+                            text = when {
+                                !listenerEnabled -> "Нужен доступ к уведомлениям"
+                                listenerBound -> "Доступ включён • служба активна"
+                                else -> "Доступ включён, но служба спит"
+                            },
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
                     Text(
-                        text = "Позволяет читать пуши выбранного приложения и автоматически обновлять расписание. На Android 13+, если переключатель серый: Настройки → Приложения → dnevnik → ⋮ → Разрешить ограниченные настройки.",
+                        text = if (listenerEnabled && !listenerBound) {
+                            "Система ещё не привязала службу к уведомлениям (часто бывает на Poco / Xiaomi HyperOS без Автозапуска). Нажми «Переподключить» или выдай доступ ниже."
+                        } else {
+                            "Позволяет читать пуши выбранного приложения и автоматически обновлять расписание. На Android 13+, если переключатель серый: Настройки → Приложения → dnevnik → ⋮ → Разрешить ограниченные настройки."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Button(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                }
+                            }
+                        ) {
+                            Text(if (listenerEnabled) "Настройки доступа" else "Включить доступ")
+                        }
+                        if (listenerEnabled && !listenerBound) {
+                            OutlinedButton(
+                                onClick = {
+                                    SelfMaxNotificationListener.forceRebind(context)
+                                    listenerBound = SelfMaxNotificationListener.isListenerBound
+                                }
+                            ) {
+                                Text("Переподключить")
                             }
                         }
-                    ) {
-                        Text(if (listenerEnabled) "Настройки доступа" else "Включить доступ")
+                    }
+                }
+            }
+
+            // 1b. Background reliability (Xiaomi / Poco / HyperOS / Samsung / all OEMs)
+            SettingsCard {
+                Text(
+                    text = if (ignoringBattery) "Фоновая работа: без ограничений" else "Фоновая работа в системе",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = if (isXiaomiOrPoco) {
+                        "На Poco / Xiaomi (HyperOS / MIUI) включи «Автозапуск», поставь контроль активности «Нет ограничений» и отключи «Защиту приложений» для мессенджера, иначе система скрывает и убивает пуши в фоне."
+                    } else {
+                        "Отключение экономии батареи не даёт системе усыплять слушатель уведомлений в фоне."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!ignoringBattery) {
+                        Button(onClick = { NotificationSettingsPrefs.openBatteryOptimizationSettings(context) }) {
+                            Text("Убрать лимит батареи")
+                        }
+                    } else {
+                        OutlinedButton(onClick = { NotificationSettingsPrefs.openBatteryOptimizationSettings(context) }) {
+                            Text("Батарея")
+                        }
+                    }
+                    if (isXiaomiOrPoco) {
+                        Button(onClick = { NotificationSettingsPrefs.openXiaomiAutostartSettings(context) }) {
+                            Text("Автозапуск")
+                        }
                     }
                 }
             }
@@ -294,7 +357,7 @@ fun NotificationSettingsScreen(
                 }
             }
 
-            // 4. Last status
+            // 5. Last status
             SettingsCard {
                 Text(
                     text = "Последнее распознанное уведомление",
@@ -305,6 +368,22 @@ fun NotificationSettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                OutlinedButton(
+                    onClick = {
+                        if (!SelfMaxNotificationListener.isListenerBound) {
+                            SelfMaxNotificationListener.forceRebind(context)
+                        } else {
+                            SelfMaxNotificationListener.scanActiveNotificationsNow()
+                        }
+                        scope.launch {
+                            kotlinx.coroutines.delay(350L)
+                            listenerBound = SelfMaxNotificationListener.isListenerBound
+                            lastStatus = NotificationSettingsPrefs.getLastStatus(context)
+                        }
+                    }
+                ) {
+                    Text("Проверить шторку сейчас")
+                }
             }
 
             // 5. Wi-Fi Sync with PC widget (Zero-IP, PIN only)

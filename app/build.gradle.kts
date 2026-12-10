@@ -13,8 +13,8 @@ android {
         applicationId = "ru.school93.diary"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.9.1"
+        versionCode = 15
+        versionName = "1.9.2"
 
         buildConfigField("String", "GITHUB_REPO", "\"wisposhkaa/dnevnik\"")
         buildConfigField("String", "SUPABASE_URL", "\"https://ssmxbbtaqtyryrvrgjvk.supabase.co\"")

@@ -2,6 +2,10 @@ package ru.school93.diary.notifications
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 
 object NotificationSettingsPrefs {
@@ -60,5 +64,64 @@ object NotificationSettingsPrefs {
         ) ?: return false
         val flat = ComponentName(context, SelfMaxNotificationListener::class.java).flattenToString()
         return enabled.split(':').any { it.equals(flat, ignoreCase = true) }
+    }
+
+    fun isIgnoringBatteryOptimizations(context: Context): Boolean = runCatching {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        pm.isIgnoringBatteryOptimizations(context.packageName)
+    }.getOrDefault(true)
+
+    fun isXiaomiOrPocoDevice(): Boolean = listOf(
+        Build.MANUFACTURER,
+        Build.BRAND,
+        Build.MODEL
+    ).any {
+        it.contains("xiaomi", ignoreCase = true) ||
+            it.contains("redmi", ignoreCase = true) ||
+            it.contains("poco", ignoreCase = true)
+    }
+
+    fun openBatteryOptimizationSettings(context: Context) {
+        val direct = runCatching {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:${context.packageName}")
+                )
+            )
+        }.isSuccess
+        if (direct) return
+
+        val general = runCatching {
+            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }.isSuccess
+        if (!general) openAppDetailsSettings(context)
+    }
+
+    fun openXiaomiAutostartSettings(context: Context) {
+        val candidates = listOf(
+            Intent("miui.intent.action.OP_AUTO_START").addCategory(Intent.CATEGORY_DEFAULT),
+            Intent().setComponent(
+                ComponentName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity"
+                )
+            )
+        )
+        for (intent in candidates) {
+            if (runCatching { context.startActivity(intent) }.isSuccess) return
+        }
+        openAppDetailsSettings(context)
+    }
+
+    fun openAppDetailsSettings(context: Context) {
+        runCatching {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${context.packageName}")
+                )
+            )
+        }
     }
 }
