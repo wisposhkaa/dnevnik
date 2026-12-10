@@ -421,12 +421,14 @@ fun NotificationSettingsScreen(
                         checkingUpdate = true
                         updateCheckMessage = null
                         scope.launch {
-                            val found = GitHubUpdater.checkForUpdate(context)
+                            val result = GitHubUpdater.checkForUpdateDetailed(context)
                             checkingUpdate = false
-                            if (found != null) {
-                                availableUpdate = found
+                            if (result.update != null) {
+                                availableUpdate = result.update
+                            } else if (result.errorMessage != null) {
+                                updateCheckMessage = "Ошибка: ${result.errorMessage}"
                             } else {
-                                updateCheckMessage = "Установлена актуальная версия"
+                                updateCheckMessage = "Установлена актуальная версия (v${BuildConfig.VERSION_NAME})"
                             }
                         }
                     }
@@ -629,12 +631,16 @@ fun UpdateAvailableDialog(
                     downloading = true
                     errorMsg = null
                     scope.launch {
-                        val file = GitHubUpdater.downloadApk(context, update.apkDownloadUrl) { p ->
+                        val file = GitHubUpdater.downloadApk(
+                            context = context,
+                            downloadUrl = update.apkDownloadUrl,
+                            tagName = update.tagName
+                        ) { p ->
                             progress = p
                         }
                         downloading = false
                         if (file == null) {
-                            errorMsg = "Не удалось скачать обновление"
+                            errorMsg = "Не удалось скачать обновление. Попробуй открыть в браузере."
                         } else {
                             when (GitHubUpdater.launchApkInstall(context, file)) {
                                 InstallLaunchResult.LAUNCHED -> onDismiss()
@@ -651,8 +657,17 @@ fun UpdateAvailableDialog(
         },
         dismissButton = {
             if (!downloading) {
-                TextButton(onClick = onDismiss) {
-                    Text("Позже")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (errorMsg != null) {
+                        TextButton(
+                            onClick = { GitHubUpdater.openReleaseInBrowser(context, update.htmlUrl) }
+                        ) {
+                            Text("Браузер")
+                        }
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("Позже")
+                    }
                 }
             }
         }
