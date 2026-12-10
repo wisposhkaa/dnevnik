@@ -14,7 +14,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -89,17 +93,21 @@ class MainActivity : ComponentActivity() {
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
 
-                AnimatedContent(
-                    targetState = subScreen,
-                    transitionSpec = {
-                        val enteringSub = targetState != SubScreen.NONE
-                        (slideInHorizontally(tween(240)) { if (enteringSub) it / 4 else -it / 4 } + fadeIn(tween(220)))
-                            .togetherWith(
-                                slideOutHorizontally(tween(200)) { if (enteringSub) -it / 6 else it / 4 } + fadeOut(tween(180))
-                            )
-                    },
-                    label = "subScreenTransition"
-                ) { currentSubScreen ->
+                Surface(
+                    color = MaterialTheme.colorScheme.background,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    AnimatedContent(
+                        targetState = subScreen,
+                        transitionSpec = {
+                            val enteringSub = targetState != SubScreen.NONE
+                            (slideInHorizontally(tween(240)) { if (enteringSub) it / 3 else -it / 4 } + fadeIn(tween(200)))
+                                .togetherWith(
+                                    slideOutHorizontally(tween(220)) { if (enteringSub) -it / 5 else it / 3 } + fadeOut(tween(180))
+                                )
+                        },
+                        label = "subScreenTransition"
+                    ) { currentSubScreen ->
                     when (currentSubScreen) {
                         SubScreen.SCHEDULE_EDITOR -> {
                             BackHandler { subScreen = SubScreen.NONE }
@@ -173,6 +181,7 @@ class MainActivity : ComponentActivity() {
                                 onPreviewPhoto = { path -> previewPhotoPath = path }
                             )
                         }
+                    }
                     }
                 }
 

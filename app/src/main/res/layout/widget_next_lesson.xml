@@ -7,7 +7,7 @@
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingHorizontal="14dp"
-    android:paddingVertical="10dp">
+    android:paddingVertical="8dp">
 
     <ImageView
         android:id="@+id/widget_next_bar"
@@ -24,16 +24,34 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/widget_next_status"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:fontFamily="@font/manrope_semibold"
-            android:maxLines="1"
-            android:text="Следующий урок"
-            android:textColor="#A3C1E0"
-            android:textSize="11sp" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/widget_next_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="@font/manrope_semibold"
+                android:maxLines="1"
+                android:text="Следующий урок"
+                android:textColor="#A3C1E0"
+                android:textSize="11sp" />
+
+            <Chronometer
+                android:id="@+id/widget_next_timer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:countDown="true"
+                android:fontFamily="@font/manrope_bold"
+                android:paddingStart="5dp"
+                android:textColor="#D7E6F5"
+                android:textSize="11sp"
+                android:visibility="gone" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/widget_next_subject"
@@ -45,7 +63,7 @@
             android:paddingTop="1dp"
             android:text="Алгебра"
             android:textColor="#ECEEF2"
-            android:textSize="15sp" />
+            android:textSize="14.5sp" />
 
         <TextView
             android:id="@+id/widget_next_meta"
@@ -66,7 +84,7 @@
             android:ellipsize="end"
             android:fontFamily="@font/manrope_regular"
             android:maxLines="1"
-            android:paddingTop="3dp"
+            android:paddingTop="2dp"
             android:textColor="#D7E6F5"
             android:textSize="11sp"
             android:visibility="gone" />

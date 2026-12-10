@@ -13,8 +13,8 @@ android {
         applicationId = "ru.school93.diary"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.7.1"
+        versionCode = 11
+        versionName = "1.8"
 
         buildConfigField("String", "GITHUB_REPO", "\"wisposhkaa/dnevnik\"")
 

@@ -107,6 +107,7 @@ enum class HitActionKind {
     WeekStripDay,
     LessonCard,
     HomeworkCheck,
+    AddDayNote,
     CalPrevMonth,
     CalNextMonth,
     CalDay,
@@ -472,7 +473,7 @@ private:
             D2D1_RECT_F scrollArea{ innerL - 4.0f, y, innerR + 4.0f, cardRc.bottom - 10.0f };
             ui.scrolls.push_back({ scrollArea, false, ci });
 
-            // Compute content height & clamp scroll
+            // Compute content height (+ footer "+ Добавить заметку" button) & clamp scroll
             float textW = (scrollArea.right - scrollArea.left) - 48.0f;
             std::vector<float> rowHeights(col.lessons.size(), 0.0f);
             float totalContentH = 0.0f;
@@ -485,6 +486,8 @@ private:
                 rowHeights[ri] = h;
                 totalContentH += h;
             }
+            const float addNoteH = 30.0f;
+            totalContentH += addNoteH + 8.0f;
             float viewH = std::max(10.0f, scrollArea.bottom - scrollArea.top);
             float maxScroll = std::max(0.0f, totalContentH - viewH);
             data.colMaxScrollY[ci] = maxScroll;
@@ -564,6 +567,25 @@ private:
                         ui.hits.push_back({ cbHit, HitActionKind::HomeworkCheck, ci, ri, col.date });
                     }
                 }
+            }
+
+            // Subtle "+ Добавить заметку" button at the end of day column
+            D2D1_RECT_F noteRc{ scrollArea.left + 2, sy + 6.0f, scrollArea.right - 2, sy + 6.0f + addNoteH };
+            if (noteRc.bottom >= scrollArea.top && noteRc.top <= scrollArea.bottom) {
+                bool noteHov = hit_match(data, HitActionKind::AddDayNote, ci);
+                D2D1_COLOR_F nBg = noteHov ? c.hoverRowBg : c.surfaceAltBg;
+                br->SetColor(D2D1_COLOR_F{ nBg.r, nBg.g, nBg.b, alpha * 0.85f });
+                rt->FillRoundedRectangle(D2D1::RoundedRect(noteRc, 8, 8), br);
+                br->SetColor(D2D1_COLOR_F{ c.subtleBorder.r, c.subtleBorder.g, c.subtleBorder.b, alpha });
+                rt->DrawRoundedRectangle(D2D1::RoundedRect(noteRc, 8, 8), br, 1.0f);
+                br->SetColor(D2D1_COLOR_F{ c.textSecondary.r, c.textSecondary.g, c.textSecondary.b, alpha });
+                D2D1_RECT_F ntr = noteRc; ntr.top += 6.5f;
+                rt->DrawTextW(L"+ Добавить заметку", 18, fmtBtn_.Get(), ntr, br);
+                D2D1_RECT_F hitNote{
+                    noteRc.left, std::max(noteRc.top, scrollArea.top),
+                    noteRc.right, std::min(noteRc.bottom, scrollArea.bottom)
+                };
+                if (hitNote.bottom > hitNote.top) ui.hits.push_back({ hitNote, HitActionKind::AddDayNote, ci, -1, col.date });
             }
             rt->PopAxisAlignedClip();
         }

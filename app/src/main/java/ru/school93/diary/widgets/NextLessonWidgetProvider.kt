@@ -17,6 +17,16 @@ import ru.school93.diary.notifications.NotificationFeedbackHelper
 
 class NextLessonWidgetProvider : AppWidgetProvider() {
 
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        val act = intent.action
+        if (act == Intent.ACTION_TIME_CHANGED || act == Intent.ACTION_TIMEZONE_CHANGED || act == Intent.ACTION_BOOT_COMPLETED) {
+            val mgr = AppWidgetManager.getInstance(context)
+            val ids = mgr.getAppWidgetIds(android.content.ComponentName(context, NextLessonWidgetProvider::class.java))
+            if (ids.isNotEmpty()) onUpdate(context, mgr, ids)
+        }
+    }
+
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
@@ -36,6 +46,20 @@ class NextLessonWidgetProvider : AppWidgetProvider() {
                     views.setTextViewText(R.id.widget_next_status, snap.statusText)
                     views.setTextViewText(R.id.widget_next_subject, snap.subjectName)
                     views.setTextViewText(R.id.widget_next_meta, snap.metaText)
+
+                    if (snap.countdownBaseElapsedRealtime != null) {
+                        views.setViewVisibility(R.id.widget_next_timer, View.VISIBLE)
+                        views.setChronometerCountDown(R.id.widget_next_timer, true)
+                        views.setChronometer(
+                            R.id.widget_next_timer,
+                            snap.countdownBaseElapsedRealtime,
+                            null,
+                            true
+                        )
+                    } else {
+                        views.setChronometer(R.id.widget_next_timer, android.os.SystemClock.elapsedRealtime(), null, false)
+                        views.setViewVisibility(R.id.widget_next_timer, View.GONE)
+                    }
 
                     if (!snap.homeworkText.isNullOrBlank()) {
                         views.setViewVisibility(R.id.widget_next_hw, View.VISIBLE)
@@ -78,6 +102,15 @@ class NextLessonWidgetProvider : AppWidgetProvider() {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        alarmMgr.set(AlarmManager.RTC, triggerAtMillis + 2_000L, pending)
+        val at = triggerAtMillis + 1_500L
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && !alarmMgr.canScheduleExactAlarms()) {
+                alarmMgr.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+            } else {
+                alarmMgr.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+            }
+        }.onFailure {
+            runCatching { alarmMgr.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending) }
+        }
     }
 }

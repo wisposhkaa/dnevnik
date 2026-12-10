@@ -368,6 +368,18 @@ class AppController {
         redraw_active();
     }
 
+    RECT dip_rect_to_screen(D2D1_RECT_F r, bool wallpaper) const {
+        HWND hwnd = wallpaper ? wallpaperHwnd_ : widgetHwnd_;
+        float sc = dpi_scale(hwnd);
+        POINT tl{ (LONG)std::floor(r.left * sc), (LONG)std::floor(r.top * sc) };
+        POINT br{ (LONG)std::ceil(r.right * sc), (LONG)std::ceil(r.bottom * sc) };
+        if (hwnd) {
+            ClientToScreen(hwnd, &tl);
+            ClientToScreen(hwnd, &br);
+        }
+        return RECT{ tl.x, tl.y, br.x, br.y };
+    }
+
     void execute_hit_action(const HitTarget& hit, bool wallpaper) {
         switch (hit.kind) {
             case HitActionKind::PrevWeek:
@@ -403,10 +415,13 @@ class AppController {
                 select_date(hit.date);
                 break;
             case HitActionKind::Colors:
-                open_color_dialog();
+                open_color_dialog(dip_rect_to_screen(hit.rect, wallpaper));
                 break;
             case HitActionKind::AddNextHw:
-                open_add_next_hw_dialog();
+                open_add_next_hw_dialog(dip_rect_to_screen(hit.rect, wallpaper));
+                break;
+            case HitActionKind::AddDayNote:
+                open_add_day_note_dialog(hit.date, dip_rect_to_screen(hit.rect, wallpaper));
                 break;
             case HitActionKind::HomeworkCheck: {
                 const auto& cols = wallpaper ? build_render_data(true).columns : build_render_data(false).columns;
@@ -428,7 +443,7 @@ class AppController {
             case HitActionKind::LessonCard: {
                 const auto& cols = wallpaper ? build_render_data(true).columns : build_render_data(false).columns;
                 if (hit.colIdx >= 0 && hit.colIdx < (int)cols.size() && hit.rowIdx >= 0 && hit.rowIdx < (int)cols[hit.colIdx].lessons.size()) {
-                    open_lesson_dialog(cols[hit.colIdx].lessons[hit.rowIdx]);
+                    open_lesson_dialog(cols[hit.colIdx].lessons[hit.rowIdx], dip_rect_to_screen(hit.rect, wallpaper));
                 }
                 break;
             }
@@ -482,14 +497,14 @@ class AppController {
         restore_widget_if_hidden(widgetHwnd_, userHidWidget_ || config_.Mode == "Wallpaper");
     }
 
-    void open_color_dialog() {
+    void open_color_dialog(std::optional<RECT> anchor = std::nullopt) {
         modalActive_ = true; mouseHook_.set_modal(true);
         ThemeSettings saved = config_.Theme;
         ColorSettingsDialog dlg(d2d_, config_.Theme, [this](const ThemeSettings& preview) {
             config_.Theme = preview;
             redraw_active();
         });
-        if (dlg.run_modal()) {
+        if (dlg.run_modal(anchor ? &*anchor : nullptr)) {
             config_.Theme = dlg.resultTheme;
             LocalStorage::save_config(config_);
         } else {
@@ -499,11 +514,12 @@ class AppController {
         modalActive_ = false; mouseHook_.set_modal(false);
     }
 
-    void open_add_next_hw_dialog() {
+    void open_add_next_hw_dialog(std::optional<RECT> anchor = std::nullopt) {
         if (config_.Pin.empty()) { open_connection_dialog(); return; }
         modalActive_ = true; mouseHook_.set_modal(true);
-        HomeworkDialog dlg(d2d_, "", "", false, true, state_ ? state_->subjects : std::vector<std::string>{});
-        if (dlg.run_modal() && !dlg.subjectResult.empty()) {
+        HomeworkDialog dlg(d2d_, "", "", false, HomeworkDialog::HwMode::NextLesson,
+                           state_ ? state_->subjects : std::vector<std::string>{});
+        if (dlg.run_modal(anchor ? &*anchor : nullptr) && !dlg.subjectResult.empty()) {
             std::string ip = config_.LastKnownIp, pin = config_.Pin;
             int port = config_.Port;
             std::string subj = dlg.subjectResult, txt = dlg.homeworkResult;
@@ -515,11 +531,35 @@ class AppController {
         modalActive_ = false; mouseHook_.set_modal(false);
     }
 
-    void open_lesson_dialog(const LessonRowView& row) {
+    void open_add_day_note_dialog(Date date, std::optional<RECT> anchor = std::nullopt) {
         if (config_.Pin.empty()) { open_connection_dialog(); return; }
         modalActive_ = true; mouseHook_.set_modal(true);
-        HomeworkDialog dlg(d2d_, row.subjectUtf8, row.rawHwTextUtf8, row.isDone, false, {});
-        if (dlg.run_modal()) {
+        std::wstring title = L"Заметка • " + std::to_wstring(date.day) + L" " + month_genitive_short(date.month);
+        HomeworkDialog dlg(d2d_, "", "", false, HomeworkDialog::HwMode::CustomNote,
+                           state_ ? state_->subjects : std::vector<std::string>{}, title);
+        if (dlg.run_modal(anchor ? &*anchor : nullptr) && !dlg.subjectResult.empty()) {
+            std::string ip = config_.LastKnownIp, pin = config_.Pin;
+            int port = config_.Port;
+            std::string ds = date.iso(), subj = dlg.subjectResult, txt = dlg.homeworkResult;
+            bool done = dlg.isDoneResult;
+            if (state_.has_value()) {
+                state_->homework.push_back({ 0, ds, false, 0, subj, txt, done, 0 });
+                redraw_active();
+            }
+            std::thread([this, ip, port, pin, ds, subj, txt, done]() {
+                if (!ip.empty()) NetClient::save_homework(ip, port, pin, false, 0, ds, subj, txt, done, false, 0);
+                PostMessageW(widgetHwnd_, WM_APP_MUTATION_OK, 0, 0);
+            }).detach();
+        }
+        modalActive_ = false; mouseHook_.set_modal(false);
+    }
+
+    void open_lesson_dialog(const LessonRowView& row, std::optional<RECT> anchor = std::nullopt) {
+        if (config_.Pin.empty()) { open_connection_dialog(); return; }
+        modalActive_ = true; mouseHook_.set_modal(true);
+        HomeworkDialog dlg(d2d_, row.subjectUtf8, row.rawHwTextUtf8, row.isDone,
+                           HomeworkDialog::HwMode::EditSlot, {});
+        if (dlg.run_modal(anchor ? &*anchor : nullptr)) {
             std::string ip = config_.LastKnownIp, pin = config_.Pin;
             int port = config_.Port;
             bool hasId = row.hasHomeworkId, hasSlot = row.hasSlotId, done = dlg.isDoneResult;

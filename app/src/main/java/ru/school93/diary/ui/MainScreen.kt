@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditCalendar
 import androidx.compose.material.icons.outlined.PostAdd
 import androidx.compose.material.icons.outlined.Settings
@@ -116,6 +117,7 @@ fun MainScreen(
 ) {
     var showAddMissingOverrideDialog by remember { mutableStateOf(false) }
     var showPasteScheduleDialog by remember { mutableStateOf(false) }
+    var showEditDayChoiceDialog by remember { mutableStateOf(false) }
 
     val weekRangeText = remember(state.weekMonday) {
         formatWeekRange(state.weekMonday)
@@ -275,6 +277,18 @@ fun MainScreen(
                                     }
                                 }
                             }
+                            Spacer(Modifier.width(4.dp))
+                            IconButton(
+                                onClick = { showEditDayChoiceDialog = true },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Edit,
+                                    contentDescription = "Изменить расписание дня",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
                         }
                     }
 
@@ -391,12 +405,12 @@ fun MainScreen(
                         ) {
                             Icon(
                                 Icons.Outlined.Add,
-                                contentDescription = "Добавить урок",
+                                contentDescription = "Добавить заметку",
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Добавить урок на этот день",
+                                text = "Добавить заметку",
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
@@ -405,6 +419,45 @@ fun MainScreen(
                 }
             }
         }
+    }
+
+    if (showEditDayChoiceDialog) {
+        AlertDialog(
+            onDismissRequest = { showEditDayChoiceDialog = false },
+            title = { Text("Изменить расписание дня") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Можно вставить сообщение целиком из буфера обмена или добавить урок вручную.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            showEditDayChoiceDialog = false
+                            showPasteScheduleDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Вставить расписание текстом")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showEditDayChoiceDialog = false
+                            showAddMissingOverrideDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("+ Добавить / заменить урок")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showEditDayChoiceDialog = false }) {
+                    Text("Закрыть")
+                }
+            }
+        )
     }
 
     if (showAddMissingOverrideDialog) {

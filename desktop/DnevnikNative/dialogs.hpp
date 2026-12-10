@@ -48,6 +48,14 @@ protected:
     static constexpr int DLG_ID_CANCEL = -2;
     static constexpr int DLG_ID_OK = -3;
     static constexpr UINT_PTR TIMER_CARET = 50;
+    static constexpr UINT_PTR TIMER_OPEN_ANIM = 51;
+
+    ULONGLONG openAnimStartMs_ = 0;
+    int animTargetX_ = 0;
+    int animTargetY_ = 0;
+    int animWidthPx_ = 0;
+    int animHeightPx_ = 0;
+    bool openAnimActive_ = false;
 
     struct TextInputModel {
         std::wstring text;
@@ -351,6 +359,22 @@ protected:
             }
             case WM_TIMER:
                 if (wp == TIMER_CARET) { caretVisible_ = !caretVisible_; InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+                if (wp == TIMER_OPEN_ANIM && openAnimActive_) {
+                    float p = std::min(1.0f, (float)(GetTickCount64() - openAnimStartMs_) / 160.0f);
+                    float inv = 1.0f - p;
+                    float ease = 1.0f - inv * inv * inv;
+                    BYTE alpha = (BYTE)std::clamp((int)std::round(255.0f * ease), 30, 255);
+                    int yOff = (int)std::round(12.0f * (1.0f - ease));
+                    SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
+                    SetWindowPos(hwnd, nullptr, animTargetX_, animTargetY_ + yOff, 0, 0,
+                                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                    if (p >= 1.0f) {
+                        openAnimActive_ = false;
+                        KillTimer(hwnd, TIMER_OPEN_ANIM);
+                        SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+                    }
+                    return 0;
+                }
                 break;
             case WM_CLOSE:
                 close_dialog(false);
@@ -377,7 +401,7 @@ public:
         : d2d_(d2d), title_(std::move(title)), widthDip_(w), heightDip_(h) {}
     virtual ~D2dModalDialog() = default;
 
-    bool run_modal() {
+    bool run_modal(const RECT* anchorScreen = nullptr) {
         static bool reg = false;
         if (!reg) {
             WNDCLASSEXW wc{ sizeof(wc) };
@@ -391,16 +415,39 @@ public:
         UINT dpi = GetDpiForSystem();
         float sc = (dpi > 0 ? dpi : 96) / 96.0f;
         int wPx = (int)(widthDip_ * sc), hPx = (int)(heightDip_ * sc);
-        int sx = (GetSystemMetrics(SM_CXSCREEN) - wPx) / 2;
-        int sy = (GetSystemMetrics(SM_CYSCREEN) - hPx) / 2;
 
-        hwnd_ = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"DnevnikD2dModal", title_.c_str(),
-            WS_POPUP | WS_VISIBLE, sx, sy, wPx, hPx, nullptr, nullptr, GetModuleHandleW(nullptr), this);
+        RECT work{};
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+        int sx = (work.left + work.right - wPx) / 2;
+        int sy = (work.top + work.bottom - hPx) / 2;
+
+        if (anchorScreen) {
+            // Position right next to/below the clicked button inside the monitor work area
+            int candX = anchorScreen->right + 10;
+            if (candX + wPx > work.right - 12) candX = anchorScreen->left - wPx - 10;
+            if (candX < work.left + 12) candX = anchorScreen->left;
+            int candY = anchorScreen->top - 8;
+            if (candY + hPx > work.bottom - 12) candY = anchorScreen->bottom + 8 - hPx;
+            sx = std::clamp(candX, (int)work.left + 12, std::max((int)work.left + 12, (int)work.right - wPx - 12));
+            sy = std::clamp(candY, (int)work.top + 12, std::max((int)work.top + 12, (int)work.bottom - hPx - 12));
+        }
+
+        animTargetX_ = sx;
+        animTargetY_ = sy;
+        animWidthPx_ = wPx;
+        animHeightPx_ = hPx;
+        openAnimStartMs_ = GetTickCount64();
+        openAnimActive_ = true;
+
+        hwnd_ = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, L"DnevnikD2dModal", title_.c_str(),
+            WS_POPUP | WS_VISIBLE, sx, sy + 12, wPx, hPx, nullptr, nullptr, GetModuleHandleW(nullptr), this);
+        SetLayeredWindowAttributes(hwnd_, 0, 35, LWA_ALPHA);
         suppress_dwm_border(hwnd_);
         SetWindowRgn(hwnd_, CreateRoundRectRgn(0, 0, wPx + 1, hPx + 1, (int)(32 * sc), (int)(32 * sc)), TRUE);
         SetForegroundWindow(hwnd_);
         SetFocus(hwnd_);
         SetTimer(hwnd_, TIMER_CARET, 530, nullptr);
+        SetTimer(hwnd_, TIMER_OPEN_ANIM, 16, nullptr);
 
         MSG m{};
         while (!finished_ && GetMessageW(&m, nullptr, 0, 0)) {
@@ -517,6 +564,10 @@ public:
 // Styled Rounded Homework Dialog (rounded dropdown + custom scrollbar + no box glyph)
 // -----------------------------------------------------------------------------
 class HomeworkDialog : public D2dModalDialog {
+public:
+    enum class HwMode { EditSlot, NextLesson, CustomNote };
+
+private:
     static constexpr int ID_INP_SUBJ = 10;
     static constexpr int ID_BTN_DROP = 11;
     static constexpr int ID_INP_HW   = 12;
@@ -524,7 +575,7 @@ class HomeworkDialog : public D2dModalDialog {
     static constexpr int ID_BTN_CLR  = 14;
     static constexpr int ID_DROP_ITEM_BASE = 100;
 
-    bool nextMode_;
+    HwMode mode_;
     bool doneState_;
     bool dropOpen_ = false;
     float dropScrollY_ = 0.0f;
@@ -535,6 +586,8 @@ class HomeworkDialog : public D2dModalDialog {
     std::vector<std::wstring> filtered_;
     TextInputModel subjInput_;
     TextInputModel hwInput_;
+
+    bool showsSubjectPicker() const { return mode_ != HwMode::EditSlot; }
 
     void refresh_filter() {
         filtered_.clear();
@@ -553,28 +606,32 @@ public:
     bool isDoneResult = false;
 
     HomeworkDialog(D2dEngine& d2d, const std::string& subject, const std::string& hwText,
-                   bool isDone, bool isNextMode, std::vector<std::string> subjects)
-        : D2dModalDialog(d2d, isNextMode ? L"ДЗ на ближайший урок" : to_wide(subject), 400, isNextMode ? 330 : 280),
-          nextMode_(isNextMode), doneState_(isDone), allSubjects_(std::move(subjects)) {
+                   bool isDone, HwMode mode, std::vector<std::string> subjects,
+                   std::wstring customTitle = L"")
+        : D2dModalDialog(d2d,
+              mode == HwMode::NextLesson ? L"ДЗ на ближайший урок" :
+              (mode == HwMode::CustomNote ? (customTitle.empty() ? L"Новая заметка" : customTitle) : to_wide(subject)),
+              400, mode == HwMode::EditSlot ? 280 : 335),
+          mode_(mode), doneState_(isDone), allSubjects_(std::move(subjects)) {
         subjInput_.id = ID_INP_SUBJ;
         subjInput_.text = to_wide(subject);
         subjInput_.caret = subjInput_.text.size();
-        subjInput_.placeholder = L"Начни вводить предмет...";
+        subjInput_.placeholder = mode == HwMode::CustomNote ? L"Название / предмет..." : L"Начни вводить предмет...";
         subjInput_.maxLen = 80;
 
         hwInput_.id = ID_INP_HW;
         hwInput_.text = to_wide(hwText);
         hwInput_.caret = hwInput_.text.size();
-        hwInput_.placeholder = L"Текст домашнего задания...";
+        hwInput_.placeholder = mode == HwMode::CustomNote ? L"Текст заметки..." : L"Текст домашнего задания...";
         hwInput_.multiline = true;
         hwInput_.maxLen = 1500;
 
-        focusedInputId_ = isNextMode ? ID_INP_SUBJ : ID_INP_HW;
+        focusedInputId_ = showsSubjectPicker() ? ID_INP_SUBJ : ID_INP_HW;
         refresh_filter();
     }
 
     TextInputModel* active_input() override {
-        if (focusedInputId_ == ID_INP_SUBJ && nextMode_) return &subjInput_;
+        if (focusedInputId_ == ID_INP_SUBJ && showsSubjectPicker()) return &subjInput_;
         if (focusedInputId_ == ID_INP_HW) return &hwInput_;
         return nullptr;
     }
@@ -584,8 +641,8 @@ public:
     }
 
     bool on_key(UINT vk) override {
-        if (vk == VK_RETURN && (!nextMode_ || focusedInputId_ != ID_INP_SUBJ) && (GetKeyState(VK_CONTROL) & 0x8000)) {
-            subjectResult = nextMode_ ? trim_str(to_utf8(subjInput_.text)) : title_to_utf8();
+        if (vk == VK_RETURN && (!showsSubjectPicker() || focusedInputId_ != ID_INP_SUBJ) && (GetKeyState(VK_CONTROL) & 0x8000)) {
+            subjectResult = showsSubjectPicker() ? trim_str(to_utf8(subjInput_.text)) : title_to_utf8();
             homeworkResult = trim_str(to_utf8(hwInput_.text));
             isDoneResult = doneState_;
             close_dialog(true);
@@ -598,9 +655,10 @@ public:
 
     void on_paint(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* br, float w, float h) override {
         float y = 50.0f;
-        if (nextMode_) {
+        if (showsSubjectPicker()) {
             br->SetColor(col(0x9CA3AF));
-            rt->DrawTextW(L"Предмет:", 8, d2d_.fmt_meta(), { 18, y, w - 18, y + 18 }, br);
+            const wchar_t* sLbl = (mode_ == HwMode::CustomNote) ? L"Заголовок или предмет:" : L"Предмет:";
+            rt->DrawTextW(sLbl, (UINT32)wcslen(sLbl), d2d_.fmt_meta(), { 18, y, w - 18, y + 18 }, br);
             y += 20.0f;
             subjInput_.rect = { 18, y, w - 54, y + 36 };
             draw_text_input(rt, br, subjInput_, focusedInputId_ == ID_INP_SUBJ);
@@ -611,15 +669,14 @@ public:
         }
 
         br->SetColor(col(0x9CA3AF));
-        rt->DrawTextW(L"Домашнее задание:", 17, d2d_.fmt_meta(), { 18, y, w - 18, y + 18 }, br);
+        const wchar_t* hwLbl = (mode_ == HwMode::CustomNote) ? L"Текст заметки:" : L"Домашнее задание:";
+        rt->DrawTextW(hwLbl, (UINT32)wcslen(hwLbl), d2d_.fmt_meta(), { 18, y, w - 18, y + 18 }, br);
         y += 20.0f;
         float hwBottom = h - 64.0f;
-        if (!nextMode_) hwBottom = h - 64.0f;
         hwInput_.rect = { 18, y, w - 18, hwBottom };
         draw_text_input(rt, br, hwInput_, focusedInputId_ == ID_INP_HW);
 
-        if (!nextMode_) {
-            // Styled rounded pill toggle with crisp Direct2D circle check + plain "Выполнено" (NO box character!)
+        if (mode_ != HwMode::NextLesson) {
             D2D1_RECT_F tog{ 18, h - 50, 146, h - 16 };
             bool hov = (hoverId_ == ID_TOG_DONE);
             br->SetColor(col(doneState_ ? 0x2A3A33 : (hov ? 0x2F333C : 0x25282E)));
@@ -647,8 +704,7 @@ public:
         }
         draw_button(rt, br, { w - 128, h - 50, w - 18, h - 16 }, DLG_ID_OK, L"Сохранить", true);
 
-        // Styled rounded dropdown list overlay (when open)
-        if (nextMode_ && dropOpen_ && !filtered_.empty()) {
+        if (showsSubjectPicker() && dropOpen_ && !filtered_.empty()) {
             float dropTop = subjInput_.rect.bottom + 4.0f;
             float maxH = std::min(180.0f, (float)filtered_.size() * 32.0f + 12.0f);
             dropArea_ = { 18, dropTop, w - 18, dropTop + maxH };
@@ -701,7 +757,7 @@ public:
         if (id == ID_TOG_DONE) { doneState_ = !doneState_; return; }
         if (id == ID_BTN_CLR) { hwInput_.text.clear(); hwInput_.caret = 0; focusedInputId_ = ID_INP_HW; return; }
         if (id == DLG_ID_OK) {
-            subjectResult = nextMode_ ? trim_str(to_utf8(subjInput_.text)) : title_to_utf8();
+            subjectResult = showsSubjectPicker() ? trim_str(to_utf8(subjInput_.text)) : title_to_utf8();
             homeworkResult = trim_str(to_utf8(hwInput_.text));
             isDoneResult = doneState_;
             close_dialog(true);
@@ -712,7 +768,7 @@ public:
 
     void on_wheel(float dipX, float dipY, int delta) override {
         float step = -(delta / 120.0f) * 32.0f;
-        if (nextMode_ && dropOpen_ && dipX >= dropArea_.left && dipX <= dropArea_.right &&
+        if (showsSubjectPicker() && dropOpen_ && dipX >= dropArea_.left && dipX <= dropArea_.right &&
             dipY >= dropArea_.top && dipY <= dropArea_.bottom) {
             dropScrollY_ = std::clamp(dropScrollY_ + step, 0.0f, dropMaxScrollY_);
         } else if (dipX >= hwInput_.rect.left && dipX <= hwInput_.rect.right &&

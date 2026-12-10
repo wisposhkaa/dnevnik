@@ -1,6 +1,7 @@
 package ru.school93.diary.widgets
 
 import android.content.Context
+import android.os.SystemClock
 import ru.school93.diary.data.DiaryDatabase
 import ru.school93.diary.data.HomeworkEntryEntity
 import ru.school93.diary.data.ScheduleSeed
@@ -33,7 +34,8 @@ data class WidgetNextLessonSnapshot(
     val metaText: String,
     val homeworkText: String?,
     val targetDate: LocalDate,
-    val nextTransitionMillis: Long?
+    val nextTransitionMillis: Long?,
+    val countdownBaseElapsedRealtime: Long? = null
 )
 
 data class WidgetHomeworkItem(
@@ -98,42 +100,40 @@ object WidgetDataLoader {
                 val start = parseTimeOrNull(lesson.startTime) ?: continue
                 val end = parseTimeOrNull(lesson.endTime) ?: continue
                 if (!now.isBefore(start) && now.isBefore(end)) {
-                    val minsLeft = ChronoUnit.MINUTES.between(now, end).coerceAtLeast(1)
+                    val remMs = ChronoUnit.MILLIS.between(now, end).coerceAtLeast(1_000L)
                     val trigger = today.atTime(end).atZone(java.time.ZoneId.systemDefault())
                         .toInstant().toEpochMilli()
                     return WidgetNextLessonSnapshot(
-                        statusText = "Идёт ${lesson.lessonNumber} урок • до конца $minsLeft мин",
+                        statusText = "Идёт ${lesson.lessonNumber} урок • до конца",
                         subjectName = lesson.subjectName,
                         metaText = "${lesson.startTime} – ${lesson.endTime} • ${ScheduleSeed.formatRoom(lesson.room)}",
                         homeworkText = lesson.homeworkPreview.takeIf { it.isNotBlank() },
                         targetDate = today,
-                        nextTransitionMillis = trigger
+                        nextTransitionMillis = trigger,
+                        countdownBaseElapsedRealtime = SystemClock.elapsedRealtime() + remMs
                     )
                 }
                 if (now.isBefore(start)) {
-                    val minsUntil = ChronoUnit.MINUTES.between(now, start).coerceAtLeast(1)
-                    val waitLabel = if (minsUntil >= 60) {
-                        "Через ${minsUntil / 60} ч ${minsUntil % 60} мин"
-                    } else {
-                        "Через $minsUntil мин"
-                    }
+                    val remMs = ChronoUnit.MILLIS.between(now, start).coerceAtLeast(1_000L)
                     val trigger = today.atTime(start).atZone(java.time.ZoneId.systemDefault())
                         .toInstant().toEpochMilli()
                     return WidgetNextLessonSnapshot(
-                        statusText = "$waitLabel • ${lesson.lessonNumber} урок",
+                        statusText = "${lesson.lessonNumber} урок • через",
                         subjectName = lesson.subjectName,
                         metaText = "${lesson.startTime} – ${lesson.endTime} • ${ScheduleSeed.formatRoom(lesson.room)}",
                         homeworkText = lesson.homeworkPreview.takeIf { it.isNotBlank() },
                         targetDate = today,
-                        nextTransitionMillis = trigger
+                        nextTransitionMillis = trigger,
+                        countdownBaseElapsedRealtime = SystemClock.elapsedRealtime() + remMs
                     )
                 }
             }
         }
 
-        // Lessons finished for today -> show first lesson of next school day
+        // Lessons finished for today -> show first lesson of next school day and schedule midnight refresh
         var nextDay = today.plusDays(1)
         while (nextDay.dayOfWeek == DayOfWeek.SUNDAY) nextDay = nextDay.plusDays(1)
+        val midnightMillis = today.plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         val nextLessons = loadEffectiveLessonsForDate(dao, nextDay, knownSubjects)
         val first = nextLessons.firstOrNull()
         return if (first != null) {
@@ -143,7 +143,7 @@ object WidgetDataLoader {
                 metaText = "${first.startTime} – ${first.endTime} • ${ScheduleSeed.formatRoom(first.room)}",
                 homeworkText = first.homeworkPreview.takeIf { it.isNotBlank() },
                 targetDate = nextDay,
-                nextTransitionMillis = null
+                nextTransitionMillis = midnightMillis
             )
         } else {
             WidgetNextLessonSnapshot(
@@ -152,7 +152,7 @@ object WidgetDataLoader {
                 metaText = "Нажми, чтобы открыть дневник",
                 homeworkText = null,
                 targetDate = nextDay,
-                nextTransitionMillis = null
+                nextTransitionMillis = midnightMillis
             )
         }
     }
