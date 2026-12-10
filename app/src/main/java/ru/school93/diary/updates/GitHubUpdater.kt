@@ -130,21 +130,23 @@ object GitHubUpdater {
             ).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
-            context.startActivity(permIntent)
+            runCatching { context.startActivity(permIntent) }
             return InstallLaunchResult.NEEDS_PERMISSION
         }
 
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
-        )
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK
-        }
-        context.startActivity(installIntent)
-        return InstallLaunchResult.LAUNCHED
+        val launched = runCatching {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            context.startActivity(installIntent)
+        }.isSuccess
+        return if (launched) InstallLaunchResult.LAUNCHED else InstallLaunchResult.NEEDS_PERMISSION
     }
 
     internal fun isRemoteNewer(remote: String, local: String): Boolean {

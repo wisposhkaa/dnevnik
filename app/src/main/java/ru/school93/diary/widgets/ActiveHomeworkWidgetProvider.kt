@@ -31,6 +31,7 @@ class ActiveHomeworkWidgetProvider : AppWidgetProvider() {
                 for (widgetId in appWidgetIds) {
                     updateSingleWidget(context, appWidgetManager, widgetId, items.size)
                 }
+            } catch (_: Throwable) {
             } finally {
                 pendingResult.finish()
             }
@@ -51,6 +52,7 @@ class ActiveHomeworkWidgetProvider : AppWidgetProvider() {
                                 val dao = DiaryDatabase.getInstance(context).diaryDao()
                                 dao.updateHomeworkDone(hwId, true)
                                 WidgetUpdateHelper.refreshAll(context)
+                            } catch (_: Throwable) {
                             } finally {
                                 pendingResult.finish()
                             }
@@ -64,7 +66,7 @@ class ActiveHomeworkWidgetProvider : AppWidgetProvider() {
                             putExtra(NotificationFeedbackHelper.EXTRA_OPEN_DATE, dateStr)
                         }
                     }
-                    context.startActivity(openIntent)
+                    runCatching { context.startActivity(openIntent) }
                 }
             }
         }
@@ -146,9 +148,11 @@ private class ActiveHomeworkFactory(
     override fun onCreate() {}
 
     override fun onDataSetChanged() {
-        items = runBlocking(Dispatchers.IO) {
-            WidgetDataLoader.loadActiveHomework(context)
-        }
+        items = runCatching {
+            runBlocking(Dispatchers.IO) {
+                WidgetDataLoader.loadActiveHomework(context)
+            }
+        }.getOrElse { emptyList() }
     }
 
     override fun onDestroy() {

@@ -3,6 +3,7 @@ package ru.school93.diary.sync
 import android.content.Context
 import android.os.Build
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,6 +28,7 @@ import java.io.File
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
@@ -34,7 +36,8 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 
 class WifiSyncServer(private val context: Context) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val exceptionHandler = CoroutineExceptionHandler { _, _ -> }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
     private var serverSocket: ServerSocket? = null
     private var discoverySocket: DatagramSocket? = null
 
@@ -79,12 +82,17 @@ class WifiSyncServer(private val context: Context) {
 
     private fun runHttpAcceptLoop() {
         runCatching {
-            val server = ServerSocket(HTTP_PORT)
+            val server = ServerSocket().apply {
+                reuseAddress = true
+                bind(InetSocketAddress(HTTP_PORT))
+            }
             serverSocket = server
             while (running) {
                 val client = server.accept()
                 scope.launch {
-                    client.use { handleClient(it) }
+                    runCatching {
+                        client.use { handleClient(it) }
+                    }
                 }
             }
         }
@@ -483,7 +491,7 @@ class WifiSyncServer(private val context: Context) {
             }
             if (!WifiSyncPrefs.isSyncEnabled(context)) return
             val appCtx = context.applicationContext
-            CoroutineScope(Dispatchers.IO).launch {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }).launch {
                 runCatching {
                     val payload = "DNEVNIK_UPDATED".toByteArray(Charsets.UTF_8)
                     DatagramSocket().use { sock ->

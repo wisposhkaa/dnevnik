@@ -298,9 +298,15 @@ fun HomeworkEditorSheet(
     }
 
     val launchCamera = {
-        val (file, uri) = PhotoStorage.createCameraDestination(context)
-        pendingCameraFile = file
-        cameraLauncher.launch(uri)
+        runCatching {
+            val (file, uri) = PhotoStorage.createCameraDestination(context)
+            pendingCameraFile = file
+            cameraLauncher.launch(uri)
+        }.onFailure {
+            pendingCameraFile?.delete()
+            pendingCameraFile = null
+            Toast.makeText(context, "Не удалось открыть камеру", Toast.LENGTH_SHORT).show()
+        }
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
@@ -439,9 +445,13 @@ fun HomeworkEditorSheet(
             ) {
                 OutlinedButton(
                     onClick = {
-                        galleryLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
+                        runCatching {
+                            galleryLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }.onFailure {
+                            Toast.makeText(context, "Не удалось открыть галерею", Toast.LENGTH_SHORT).show()
+                        }
                     },
                     modifier = Modifier.weight(1f)
                 ) {

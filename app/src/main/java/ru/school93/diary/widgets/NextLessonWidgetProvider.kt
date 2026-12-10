@@ -83,6 +83,7 @@ class NextLessonWidgetProvider : AppWidgetProvider() {
                 }
 
                 scheduleNextTransition(context, appWidgetIds, snap.nextTransitionMillis)
+            } catch (_: Throwable) {
             } finally {
                 pendingResult.finish()
             }

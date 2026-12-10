@@ -200,7 +200,9 @@ fun NotificationSettingsScreen(
                     )
                     Button(
                         onClick = {
-                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            }
                         }
                     ) {
                         Text(if (listenerEnabled) "Настройки доступа" else "Включить доступ")
