@@ -335,4 +335,19 @@ class SelfMaxParserAndTransferTest {
         assertEquals("Алгебра", parsed.lessons[5].subjectName)
         assertEquals(false, parsed.isIncomplete)
     }
+
+    @Test
+    fun parsesParenthesisNumberingFormat() {
+        val msg = """
+            1) Физика 204
+            2) Литература
+            3) Алгебра
+        """.trimIndent()
+        val received = LocalDateTime.of(2026, 12, 10, 17, 0)
+        val parsed = ScheduleMessageParser.parse(msg, received, baseSlots, knownSubjects)!!
+        assertEquals(3, parsed.lessons.size)
+        assertEquals("Физика", parsed.lessons[0].subjectName)
+        assertEquals("204", parsed.lessons[0].room)
+        assertEquals("Алгебра", parsed.lessons[2].subjectName)
+    }
 }

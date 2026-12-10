@@ -95,10 +95,14 @@ class MainActivity : ComponentActivity() {
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_START) {
                             if (NotificationSettingsPrefs.isNotificationListenerEnabled(this@MainActivity)) {
-                                runCatching {
-                                    NotificationListenerService.requestRebind(
-                                        ComponentName(this@MainActivity, SelfMaxNotificationListener::class.java)
-                                    )
+                                if (!SelfMaxNotificationListener.isListenerBound) {
+                                    SelfMaxNotificationListener.forceRebind(this@MainActivity)
+                                } else {
+                                    runCatching {
+                                        NotificationListenerService.requestRebind(
+                                            ComponentName(this@MainActivity, SelfMaxNotificationListener::class.java)
+                                        )
+                                    }
                                 }
                             }
                             if (GitHubUpdater.shouldAutoCheck(this@MainActivity)) {

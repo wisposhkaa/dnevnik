@@ -23,7 +23,7 @@ data class ParsedScheduleMessage(
 
 object ScheduleMessageParser {
 
-    private val numberedLineRegex = Regex("""^\s*(\d{1,2})\.\s*(.+?)\s*$""")
+    private val numberedLineRegex = Regex("""^\s*(\d{1,2})[\.\)]\s*(.+?)\s*$""")
     private val explicitDateRegex = Regex("""\b(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?\b""")
     private val monthNameDateRegex = Regex(
         """\b(\d{1,2})\s+(январ[яь]|феврал[яь]|март[а]?|апрел[яь]|ма[яй]|июн[яь]|июл[яь]|август[а]?|сентябр[яь]|октябр[яь]|ноябр[яь]|декабр[яь])\b""",
