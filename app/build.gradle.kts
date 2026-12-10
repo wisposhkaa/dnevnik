@@ -17,6 +17,8 @@ android {
         versionName = "1.8.1"
 
         buildConfigField("String", "GITHUB_REPO", "\"wisposhkaa/dnevnik\"")
+        buildConfigField("String", "SUPABASE_URL", "\"https://ssmxbbtaqtyryrvrgjvk.supabase.co\"")
+        buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_rflxBikqp4H6rWUrefXawA_oRhRG1Vn\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

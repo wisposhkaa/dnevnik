@@ -56,6 +56,15 @@ interface DiaryDao {
     @Query("SELECT * FROM day_override_slots WHERE date = :date ORDER BY lessonNumber ASC, id ASC")
     suspend fun getOverridesForDateSync(date: String): List<DayOverrideSlotEntity>
 
+    @Query("SELECT * FROM day_override_slots WHERE date >= :fromDate ORDER BY date ASC, lessonNumber ASC, id ASC")
+    suspend fun getOverridesFromDateSync(fromDate: String): List<DayOverrideSlotEntity>
+
+    @Query("SELECT * FROM day_override_slots ORDER BY date ASC, lessonNumber ASC, id ASC")
+    suspend fun getAllOverridesSync(): List<DayOverrideSlotEntity>
+
+    @Query("SELECT * FROM day_override_meta ORDER BY date ASC")
+    suspend fun getAllOverrideMetaSync(): List<DayOverrideMetaEntity>
+
     @Query("SELECT * FROM day_override_meta WHERE date = :date")
     suspend fun getOverrideMetaForDateSync(date: String): DayOverrideMetaEntity?
 

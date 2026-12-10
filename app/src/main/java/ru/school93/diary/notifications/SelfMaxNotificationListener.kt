@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import ru.school93.diary.data.BellSchedulePrefs
 import ru.school93.diary.data.DiaryDatabase
 import ru.school93.diary.data.ScheduleOverrideManager
 import ru.school93.diary.widgets.WidgetUpdateHelper
@@ -47,6 +48,7 @@ class SelfMaxNotificationListener : NotificationListenerService() {
 
         scope.launch {
             runCatching {
+                BellSchedulePrefs.init(applicationContext)
                 val db = DiaryDatabase.getInstance(applicationContext)
                 db.ensureSeeded()
                 val dao = db.diaryDao()

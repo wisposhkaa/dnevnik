@@ -38,9 +38,15 @@ object ScheduleSeed {
         12 to ("17:55" to "18:35")
     )
 
+    @Volatile
+    var customTimeLookup: ((lessonNumber: Int, dayOfWeek: Int) -> Pair<String, String>?)? = null
+
+    fun seedBellsForDay(dayOfWeek: Int = 1): Map<Int, Pair<String, String>> =
+        if (dayOfWeek == 2) tuesdayBellSchedule else regularBellSchedule
+
     fun defaultTimeFor(lessonNumber: Int, dayOfWeek: Int = 1): Pair<String, String> {
-        val table = if (dayOfWeek == 2) tuesdayBellSchedule else regularBellSchedule
-        return table[lessonNumber] ?: ("08:00" to "08:40")
+        customTimeLookup?.invoke(lessonNumber, dayOfWeek)?.let { return it }
+        return seedBellsForDay(dayOfWeek)[lessonNumber] ?: ("08:00" to "08:40")
     }
 
     private fun slot(day: Int, num: Int, subject: String, room: String): ScheduleSlotEntity {

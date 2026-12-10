@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import ru.school93.diary.R
+import ru.school93.diary.board.SupabaseBoardSync
 import ru.school93.diary.sync.WifiSyncServer
 
 object WidgetUpdateHelper {
@@ -47,5 +48,6 @@ object WidgetUpdateHelper {
         }
 
         WifiSyncServer.notifyPcDataChangedAsync(appContext)
+        SupabaseBoardSync.scheduleAutoPushIfEnabled(appContext)
     }
 }
