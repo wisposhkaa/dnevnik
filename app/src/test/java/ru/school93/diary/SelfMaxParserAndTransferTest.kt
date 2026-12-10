@@ -310,4 +310,29 @@ class SelfMaxParserAndTransferTest {
         assertEquals(chosenDate, parsed.targetDate)
         assertEquals(listOf(1, 2), parsed.lessons.map { it.lessonNumber })
     }
+
+    @Test
+    fun parsesMessagingStyleScheduleFromAntonovSashaWithTimeFooter() {
+        val msg = """
+            Антонов Саша
+            1. ОБЗР 108
+            2. География
+            3. Литература
+            4. Общество 413
+            5. Английский
+            6. Алгебра
+
+            С 8:00 до 13:05
+        """.trimIndent()
+        val received = LocalDateTime.of(2026, 12, 10, 16, 55)
+        val parsed = ScheduleMessageParser.parse(msg, received, baseSlots, knownSubjects)!!
+        assertEquals(LocalDate.of(2026, 12, 11), parsed.targetDate)
+        assertEquals(6, parsed.lessons.size)
+        assertEquals("ОБЗР", parsed.lessons[0].subjectName)
+        assertEquals("108", parsed.lessons[0].room)
+        assertEquals("Обществознание", parsed.lessons[3].subjectName)
+        assertEquals("413", parsed.lessons[3].room)
+        assertEquals("Алгебра", parsed.lessons[5].subjectName)
+        assertEquals(false, parsed.isIncomplete)
+    }
 }

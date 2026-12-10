@@ -1,7 +1,9 @@
 package ru.school93.diary
 
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
+import android.service.notification.NotificationListenerService
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -31,6 +33,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import ru.school93.diary.notifications.NotificationFeedbackHelper
+import ru.school93.diary.notifications.NotificationSettingsPrefs
+import ru.school93.diary.notifications.SelfMaxNotificationListener
 import ru.school93.diary.sync.WifiSyncService
 import ru.school93.diary.ui.ActiveHomeworkModal
 import ru.school93.diary.ui.DiaryTheme
@@ -83,9 +87,18 @@ class MainActivity : ComponentActivity() {
 
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event ->
-                        if (event == Lifecycle.Event.ON_START && GitHubUpdater.shouldAutoCheck(this@MainActivity)) {
-                            updateScope.launch {
-                                startupUpdate = GitHubUpdater.checkForUpdate(this@MainActivity)
+                        if (event == Lifecycle.Event.ON_START) {
+                            if (NotificationSettingsPrefs.isNotificationListenerEnabled(this@MainActivity)) {
+                                runCatching {
+                                    NotificationListenerService.requestRebind(
+                                        ComponentName(this@MainActivity, SelfMaxNotificationListener::class.java)
+                                    )
+                                }
+                            }
+                            if (GitHubUpdater.shouldAutoCheck(this@MainActivity)) {
+                                updateScope.launch {
+                                    startupUpdate = GitHubUpdater.checkForUpdate(this@MainActivity)
+                                }
                             }
                         }
                     }

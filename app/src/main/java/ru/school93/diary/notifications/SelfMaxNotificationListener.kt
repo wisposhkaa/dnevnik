@@ -1,7 +1,6 @@
 package ru.school93.diary.notifications
 
 import android.app.Notification
-import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -30,11 +29,11 @@ class SelfMaxNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val notification = sbn?.notification ?: return
         if (sbn.packageName == applicationContext.packageName) return
-        if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
         val monitoredPackage = NotificationSettingsPrefs.getMonitoredPackage(this) ?: return
         if (sbn.packageName != monitoredPackage) return
 
+        val isGroupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
         val candidates = extractCandidateTexts(notification.extras)
         if (candidates.isEmpty()) return
 
@@ -42,6 +41,7 @@ class SelfMaxNotificationListener : NotificationListenerService() {
             Instant.ofEpochMilli(sbn.postTime.takeIf { it > 0L } ?: System.currentTimeMillis()),
             ZoneId.systemDefault()
         )
+        val timeStamp = receivedAt.format(DateTimeFormatter.ofPattern("HH:mm"))
 
         scope.launch {
             val db = DiaryDatabase.getInstance(applicationContext)
@@ -59,7 +59,18 @@ class SelfMaxNotificationListener : NotificationListenerService() {
                         { if (!it.isIncomplete) 1 else 0 },
                         { it.lessons.size }
                     )
-                ) ?: return@launch
+                )
+
+            if (bestParsed == null) {
+                if (!isGroupSummary) {
+                    val preview = candidates.maxByOrNull { it.length }.orEmpty().replace('\n', ' ').take(70)
+                    NotificationSettingsPrefs.setLastStatus(
+                        applicationContext,
+                        "[$timeStamp] Пуш получен, но это не список уроков: «$preview»"
+                    )
+                }
+                return@launch
+            }
 
             val signature = buildString {
                 append(bestParsed.targetDate)
@@ -77,7 +88,6 @@ class SelfMaxNotificationListener : NotificationListenerService() {
             NotificationSettingsPrefs.recordSignature(applicationContext, signature)
 
             val result = ScheduleOverrideManager.applyParsedSchedule(dao, bestParsed)
-            val timeStamp = receivedAt.format(DateTimeFormatter.ofPattern("HH:mm"))
             val statusSuffix = if (result.isIncomplete) " (неполное)" else ""
             NotificationSettingsPrefs.setLastStatus(
                 applicationContext,
@@ -93,25 +103,52 @@ class SelfMaxNotificationListener : NotificationListenerService() {
         if (extras == null) return emptyList()
         val result = mutableListOf<String>()
 
-        extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.let { result += it }
-        extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.let { result += it }
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val bigTitle = extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()?.trim().orEmpty()
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+
+        if (bigText.isNotEmpty()) {
+            result += bigText
+            if (title.isNotEmpty()) result += "$title\n$bigText"
+            if (bigTitle.isNotEmpty()) result += "$bigTitle\n$bigText"
+        }
+        if (text.isNotEmpty()) {
+            result += text
+            if (title.isNotEmpty()) result += "$title\n$text"
+        }
 
         val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
         if (!textLines.isNullOrEmpty()) {
-            result += textLines.joinToString("\n") { it.toString() }
+            val joined = textLines.joinToString("\n") { it.toString() }
+            result += joined
+            if (title.isNotEmpty()) result += "$title\n$joined"
         }
 
-        val messages = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            extras.getParcelableArray(Notification.EXTRA_MESSAGES, Bundle::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            extras.getParcelableArray(Notification.EXTRA_MESSAGES)
-                ?.mapNotNull { it as? Bundle }
-                ?.toTypedArray()
+        // Always use untyped getParcelableArray + safe Bundle cast: on Android 13+, typed Bundle::class.java
+        // returns null when the sender stored Parcelable[] (e.g. NotificationCompat.MessagingStyle)
+        @Suppress("DEPRECATION")
+        val msgBundles = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+            ?.mapNotNull { it as? Bundle }
+            .orEmpty()
+        if (msgBundles.isNotEmpty()) {
+            val msgTexts = msgBundles.mapNotNull { it.getCharSequence("text")?.toString()?.trim() }.filter { it.isNotEmpty() }
+            result += msgTexts
+            if (msgTexts.size > 1) {
+                result += msgTexts.joinToString("\n")
+            }
+            if (title.isNotEmpty()) {
+                msgTexts.forEach { result += "$title\n$it" }
+            }
         }
 
-        if (!messages.isNullOrEmpty()) {
-            messages.mapNotNull { it.getCharSequence("text")?.toString() }.forEach { result += it }
+        @Suppress("DEPRECATION")
+        val histBundles = extras.getParcelableArray(Notification.EXTRA_HISTORIC_MESSAGES)
+            ?.mapNotNull { it as? Bundle }
+            .orEmpty()
+        if (histBundles.isNotEmpty()) {
+            val histTexts = histBundles.mapNotNull { it.getCharSequence("text")?.toString()?.trim() }.filter { it.isNotEmpty() }
+            result += histTexts
         }
 
         return result.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
