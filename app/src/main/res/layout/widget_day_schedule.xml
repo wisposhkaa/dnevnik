@@ -33,15 +33,17 @@
             android:orientation="horizontal"
             android:paddingBottom="10dp">
 
-            <ImageView
+            <TextView
                 android:id="@+id/widget_day_title"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:adjustViewBounds="true"
-                android:contentDescription="День расписания"
-                android:paddingEnd="8dp"
-                android:scaleType="fitStart" />
+                android:ellipsize="end"
+                android:fontFamily="@font/manrope_bold"
+                android:maxLines="1"
+                android:text="Завтра"
+                android:textColor="#23262E"
+                android:textSize="14.5sp" />
 
             <FrameLayout
                 android:id="@+id/widget_day_toggle_wrap"
@@ -64,15 +66,16 @@
                     android:scaleType="fitXY"
                     android:src="@drawable/widget_pill_stroke" />
 
-                <ImageView
+                <TextView
                     android:id="@+id/widget_day_toggle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:adjustViewBounds="true"
-                    android:contentDescription="Переключить день"
+                    android:fontFamily="@font/manrope_semibold"
                     android:paddingHorizontal="10dp"
                     android:paddingVertical="5dp"
-                    android:scaleType="center" />
+                    android:text="Сегодня"
+                    android:textColor="#22374A"
+                    android:textSize="11.5sp" />
             </FrameLayout>
         </LinearLayout>
 
@@ -85,13 +88,16 @@
             android:dividerHeight="6dp"
             android:scrollbars="none" />
 
-        <ImageView
+        <TextView
             android:id="@+id/widget_day_empty"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:contentDescription="В расписании на этот день нет уроков"
-            android:scaleType="center"
+            android:fontFamily="@font/manrope_medium"
+            android:gravity="center"
+            android:text="В расписании на этот день нет уроков"
+            android:textColor="#5A606D"
+            android:textSize="13sp"
             android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

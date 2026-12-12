@@ -71,38 +71,18 @@ class DayScheduleWidgetProvider : AppWidgetProvider() {
 
         views.setInt(R.id.widget_day_bg_fill, "setColorFilter", colors.background)
         views.setInt(R.id.widget_day_bg_stroke, "setColorFilter", colors.outlineVariant)
+        views.setTextColor(R.id.widget_day_title, colors.onSurface)
         views.setInt(R.id.widget_day_toggle_fill, "setColorFilter", colors.primaryContainer)
         views.setInt(R.id.widget_day_toggle_stroke, "setColorFilter", colors.primaryBorderTint)
+        views.setTextColor(R.id.widget_day_toggle, colors.onPrimaryContainer)
+        views.setTextColor(R.id.widget_day_empty, colors.onSurfaceVariant)
 
         val ru = Locale("ru")
         val prefix = if (snapshot.isTomorrowMode) "Завтра" else "Сегодня"
         val dateLabel = snapshot.date.format(DateTimeFormatter.ofPattern("EEE, d MMM", ru))
         val warn = if (snapshot.isIncomplete) " (!)" else ""
-        val titleText = "$prefix • $dateLabel$warn"
-        val toggleText = if (snapshot.isTomorrowMode) "Сегодня" else "Завтра"
-
-        views.setImageViewBitmap(
-            R.id.widget_day_title,
-            WidgetTextBitmapRenderer.renderTextBitmap(
-                context = context,
-                text = titleText,
-                textSizeSp = 14.5f,
-                color = colors.onSurface,
-                fontResId = R.font.manrope_bold,
-                maxWidthDp = 210
-            )
-        )
-        views.setImageViewBitmap(
-            R.id.widget_day_toggle,
-            WidgetTextBitmapRenderer.renderTextBitmap(
-                context = context,
-                text = toggleText,
-                textSizeSp = 11.5f,
-                color = colors.onPrimaryContainer,
-                fontResId = R.font.manrope_semibold,
-                maxWidthDp = 90
-            )
-        )
+        views.setTextViewText(R.id.widget_day_title, "$prefix • $dateLabel$warn")
+        views.setTextViewText(R.id.widget_day_toggle, if (snapshot.isTomorrowMode) "Сегодня" else "Завтра")
 
         val toggleIntent = Intent(context, DayScheduleWidgetProvider::class.java).apply {
             action = ACTION_TOGGLE_DAY
@@ -132,17 +112,6 @@ class DayScheduleWidgetProvider : AppWidgetProvider() {
         if (snapshot.lessons.isEmpty()) {
             views.setViewVisibility(R.id.widget_day_list, View.GONE)
             views.setViewVisibility(R.id.widget_day_empty, View.VISIBLE)
-            views.setImageViewBitmap(
-                R.id.widget_day_empty,
-                WidgetTextBitmapRenderer.renderTextBitmap(
-                    context = context,
-                    text = "В расписании на этот день нет уроков",
-                    textSizeSp = 13f,
-                    color = colors.onSurfaceVariant,
-                    fontResId = R.font.manrope_medium,
-                    maxWidthDp = 250
-                )
-            )
         } else {
             views.setViewVisibility(R.id.widget_day_list, View.VISIBLE)
             views.setViewVisibility(R.id.widget_day_empty, View.GONE)
@@ -219,39 +188,15 @@ private class DayScheduleFactory(
         val views = RemoteViews(context.packageName, R.layout.widget_day_lesson_row)
         views.setInt(R.id.row_card_fill, "setColorFilter", colors.surface)
         views.setInt(R.id.row_card_stroke, "setColorFilter", colors.outlineVariant)
+        views.setTextColor(R.id.row_lesson_num, colors.primary)
+        views.setTextColor(R.id.row_lesson_subject, colors.onSurface)
+        views.setTextColor(R.id.row_lesson_meta, colors.onSurfaceVariant)
 
-        views.setImageViewBitmap(
-            R.id.row_lesson_num,
-            WidgetTextBitmapRenderer.renderTextBitmap(
-                context = context,
-                text = "${item.lessonNumber}.",
-                textSizeSp = 13.5f,
-                color = colors.primary,
-                fontResId = R.font.manrope_bold,
-                maxWidthDp = 28
-            )
-        )
-        views.setImageViewBitmap(
-            R.id.row_lesson_subject,
-            WidgetTextBitmapRenderer.renderTextBitmap(
-                context = context,
-                text = item.subjectName,
-                textSizeSp = 13.5f,
-                color = colors.onSurface,
-                fontResId = R.font.manrope_semibold,
-                maxWidthDp = 220
-            )
-        )
-        views.setImageViewBitmap(
+        views.setTextViewText(R.id.row_lesson_num, "${item.lessonNumber}.")
+        views.setTextViewText(R.id.row_lesson_subject, item.subjectName)
+        views.setTextViewText(
             R.id.row_lesson_meta,
-            WidgetTextBitmapRenderer.renderTextBitmap(
-                context = context,
-                text = "${item.startTime} – ${item.endTime} • ${ScheduleSeed.formatRoom(item.room)}",
-                textSizeSp = 11.5f,
-                color = colors.onSurfaceVariant,
-                fontResId = R.font.manrope_regular,
-                maxWidthDp = 220
-            )
+            "${item.startTime} – ${item.endTime} • ${ScheduleSeed.formatRoom(item.room)}"
         )
 
         val fillIn = Intent().apply {

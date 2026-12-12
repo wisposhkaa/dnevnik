@@ -49,53 +49,63 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <ImageView
+                <TextView
                     android:id="@+id/widget_next_status"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:adjustViewBounds="true"
-                    android:contentDescription="Статус урока"
-                    android:scaleType="fitStart" />
+                    android:ellipsize="end"
+                    android:fontFamily="@font/manrope_semibold"
+                    android:maxLines="1"
+                    android:text="Следующий урок"
+                    android:textColor="#567799"
+                    android:textSize="11.5sp" />
 
                 <Chronometer
                     android:id="@+id/widget_next_timer"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:countDown="true"
-                    android:fontFamily="sans-serif-medium"
+                    android:fontFamily="@font/manrope_bold"
                     android:paddingStart="5dp"
                     android:textColor="#22374A"
                     android:textSize="11.5sp"
-                    android:textStyle="bold"
                     android:visibility="gone" />
             </LinearLayout>
 
-            <ImageView
+            <TextView
                 android:id="@+id/widget_next_subject"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:adjustViewBounds="true"
-                android:contentDescription="Предмет"
+                android:ellipsize="end"
+                android:fontFamily="@font/manrope_bold"
+                android:maxLines="1"
                 android:paddingTop="1dp"
-                android:scaleType="fitStart" />
+                android:text="Алгебра"
+                android:textColor="#23262E"
+                android:textSize="15sp" />
 
-            <ImageView
+            <TextView
                 android:id="@+id/widget_next_meta"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:adjustViewBounds="true"
-                android:contentDescription="Время и кабинет"
+                android:ellipsize="end"
+                android:fontFamily="@font/manrope_medium"
+                android:maxLines="1"
                 android:paddingTop="1dp"
-                android:scaleType="fitStart" />
+                android:text="08:00 – 08:40 • каб. 404"
+                android:textColor="#5A606D"
+                android:textSize="12sp" />
 
-            <ImageView
+            <TextView
                 android:id="@+id/widget_next_hw"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:adjustViewBounds="true"
-                android:contentDescription="Домашнее задание"
+                android:ellipsize="end"
+                android:fontFamily="@font/manrope_regular"
+                android:maxLines="1"
                 android:paddingTop="2dp"
-                android:scaleType="fitStart"
+                android:textColor="#22374A"
+                android:textSize="11.5sp"
                 android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
