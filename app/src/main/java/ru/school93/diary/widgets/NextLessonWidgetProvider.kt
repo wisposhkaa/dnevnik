@@ -52,15 +52,41 @@ class NextLessonWidgetProvider : AppWidgetProvider() {
                     views.setInt(R.id.widget_next_bg_fill, "setColorFilter", colors.surface)
                     views.setInt(R.id.widget_next_bg_stroke, "setColorFilter", colors.outlineVariant)
                     views.setInt(R.id.widget_next_bar, "setColorFilter", colors.primary)
-                    views.setTextColor(R.id.widget_next_status, colors.primary)
                     views.setTextColor(R.id.widget_next_timer, colors.onPrimaryContainer)
-                    views.setTextColor(R.id.widget_next_subject, colors.onSurface)
-                    views.setTextColor(R.id.widget_next_meta, colors.onSurfaceVariant)
-                    views.setTextColor(R.id.widget_next_hw, colors.onSurfaceVariant)
 
-                    views.setTextViewText(R.id.widget_next_status, snap.statusText)
-                    views.setTextViewText(R.id.widget_next_subject, snap.subjectName)
-                    views.setTextViewText(R.id.widget_next_meta, snap.metaText)
+                    views.setImageViewBitmap(
+                        R.id.widget_next_status,
+                        WidgetTextBitmapRenderer.renderTextBitmap(
+                            context = context,
+                            text = snap.statusText,
+                            textSizeSp = 11.5f,
+                            color = colors.primary,
+                            fontResId = R.font.manrope_semibold,
+                            maxWidthDp = 200
+                        )
+                    )
+                    views.setImageViewBitmap(
+                        R.id.widget_next_subject,
+                        WidgetTextBitmapRenderer.renderTextBitmap(
+                            context = context,
+                            text = snap.subjectName,
+                            textSizeSp = 15f,
+                            color = colors.onSurface,
+                            fontResId = R.font.manrope_bold,
+                            maxWidthDp = 250
+                        )
+                    )
+                    views.setImageViewBitmap(
+                        R.id.widget_next_meta,
+                        WidgetTextBitmapRenderer.renderTextBitmap(
+                            context = context,
+                            text = snap.metaText,
+                            textSizeSp = 12f,
+                            color = colors.onSurfaceVariant,
+                            fontResId = R.font.manrope_medium,
+                            maxWidthDp = 250
+                        )
+                    )
 
                     if (snap.countdownBaseElapsedRealtime != null) {
                         views.setViewVisibility(R.id.widget_next_timer, View.VISIBLE)
@@ -78,7 +104,17 @@ class NextLessonWidgetProvider : AppWidgetProvider() {
 
                     if (!snap.homeworkText.isNullOrBlank()) {
                         views.setViewVisibility(R.id.widget_next_hw, View.VISIBLE)
-                        views.setTextViewText(R.id.widget_next_hw, "ДЗ: ${snap.homeworkText}")
+                        views.setImageViewBitmap(
+                            R.id.widget_next_hw,
+                            WidgetTextBitmapRenderer.renderTextBitmap(
+                                context = context,
+                                text = "ДЗ: ${snap.homeworkText}",
+                                textSizeSp = 11.5f,
+                                color = colors.onSurfaceVariant,
+                                fontResId = R.font.manrope_regular,
+                                maxWidthDp = 250
+                            )
+                        )
                     } else {
                         views.setViewVisibility(R.id.widget_next_hw, View.GONE)
                     }

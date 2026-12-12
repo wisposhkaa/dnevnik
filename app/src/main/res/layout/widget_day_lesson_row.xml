@@ -28,14 +28,13 @@
         android:paddingHorizontal="12dp"
         android:paddingVertical="9dp">
 
-        <TextView
+        <ImageView
             android:id="@+id/row_lesson_num"
             android:layout_width="24dp"
             android:layout_height="wrap_content"
-            android:fontFamily="@font/manrope_bold"
-            android:text="1."
-            android:textColor="#567799"
-            android:textSize="14sp" />
+            android:adjustViewBounds="true"
+            android:contentDescription="@null"
+            android:scaleType="fitStart" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -43,28 +42,22 @@
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <TextView
+            <ImageView
                 android:id="@+id/row_lesson_subject"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:fontFamily="@font/manrope_semibold"
-                android:maxLines="1"
-                android:text="Алгебра"
-                android:textColor="#23262E"
-                android:textSize="14sp" />
+                android:adjustViewBounds="true"
+                android:contentDescription="@null"
+                android:scaleType="fitStart" />
 
-            <TextView
+            <ImageView
                 android:id="@+id/row_lesson_meta"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:fontFamily="@font/manrope_regular"
-                android:maxLines="1"
+                android:adjustViewBounds="true"
+                android:contentDescription="@null"
                 android:paddingTop="1dp"
-                android:text="08:00 – 08:40 • каб. 404"
-                android:textColor="#5A606D"
-                android:textSize="11.5sp" />
+                android:scaleType="fitStart" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>
