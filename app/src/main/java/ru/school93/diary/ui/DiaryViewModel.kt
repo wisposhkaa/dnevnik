@@ -248,7 +248,7 @@ class DiaryViewModel(application: Application) : AndroidViewModel(application) {
 
     fun previousWeek() {
         weekOffset.value -= 1L
-        selectedDayOfWeek.value = 1
+        selectedDayOfWeek.value = 6
     }
 
     fun nextWeek() {

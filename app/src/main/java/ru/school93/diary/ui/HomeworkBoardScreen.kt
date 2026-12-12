@@ -797,7 +797,7 @@ private fun BoardPersonDetailView(
                 IconButton(
                     onClick = {
                         weekMonday = weekMonday.minusWeeks(1)
-                        selectedDow = 1
+                        selectedDow = 6
                     },
                     modifier = Modifier.size(36.dp)
                 ) {

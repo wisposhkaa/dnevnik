@@ -511,47 +511,43 @@ fun NotificationSettingsScreen(
             SettingsGroupCard(
                 icon = Icons.Outlined.Widgets,
                 title = "Виджеты",
-                subtitle = "Оффсет звонков: ${if (nextLessonOffsetSec > 0) "+$nextLessonOffsetSec" else "$nextLessonOffsetSec"} сек",
+                subtitle = null,
                 expanded = widgetsSectionExpanded,
                 onClickHeader = { widgetsSectionExpanded = !widgetsSectionExpanded }
             ) {
                 WidgetOfferRow(
                     title = "Запись ДЗ на следующий урок",
-                    description = "Кнопка 1×1 как «+ДЗ», растягивается до любого размера.",
                     onAdd = {
                         widgetPinHint = requestPinWidget(context, QuickNextHwWidgetProvider::class.java)
                     }
                 )
                 WidgetOfferRow(
                     title = "Уроки дня",
-                    description = "Чистое расписание уроков на сегодня или завтра.",
                     onAdd = {
                         widgetPinHint = requestPinWidget(context, DayScheduleWidgetProvider::class.java)
                     }
                 )
-                WidgetOfferRow(
-                    title = "Следующий урок",
-                    description = "Таймер до начала или конца урока.",
-                    onAdd = {
-                        widgetPinHint = requestPinWidget(context, NextLessonWidgetProvider::class.java)
-                    }
-                )
-
-                widgetPinHint?.let { msg ->
-                    Text(
-                        text = msg,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
                 InnerSettingsBlock {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Следующий урок",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                widgetPinHint = requestPinWidget(context, NextLessonWidgetProvider::class.java)
+                            }
+                        ) {
+                            Text("Добавить")
+                        }
+                    }
                     Text(
-                        text = "Оффсет звонков («Следующий урок»)",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        text = "Текущий сдвиг: ${if (nextLessonOffsetSec > 0) "+$nextLessonOffsetSec" else "$nextLessonOffsetSec"} сек",
+                        text = "Смещение звонка: ${if (nextLessonOffsetSec > 0) "+$nextLessonOffsetSec" else "$nextLessonOffsetSec"} сек",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -592,6 +588,14 @@ fun NotificationSettingsScreen(
                             modifier = Modifier.weight(1f)
                         ) { Text("+5") }
                     }
+                }
+
+                widgetPinHint?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
@@ -808,7 +812,7 @@ fun NotificationSettingsScreen(
 private fun SettingsGroupCard(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    subtitle: String?,
     expanded: Boolean,
     onClickHeader: () -> Unit,
     content: @Composable () -> Unit
@@ -836,11 +840,13 @@ private fun SettingsGroupCard(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 Icon(
                     imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
@@ -871,7 +877,6 @@ private fun SettingsGroupCard(
 @Composable
 private fun WidgetOfferRow(
     title: String,
-    description: String,
     onAdd: () -> Unit
 ) {
     InnerSettingsBlock {
@@ -879,14 +884,11 @@ private fun WidgetOfferRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f)
+            )
             Spacer(Modifier.width(8.dp))
             Button(onClick = onAdd) {
                 Text("Добавить")
