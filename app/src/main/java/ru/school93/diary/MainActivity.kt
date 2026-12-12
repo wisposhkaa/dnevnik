@@ -52,7 +52,6 @@ import ru.school93.diary.ui.ThemePrefs
 import ru.school93.diary.ui.UpdateAvailableDialog
 import ru.school93.diary.updates.AvailableUpdate
 import ru.school93.diary.updates.GitHubUpdater
-import ru.school93.diary.widgets.ActiveHomeworkWidgetProvider
 import java.time.LocalDate
 
 private enum class SubScreen {
@@ -282,8 +281,12 @@ class MainActivity : ComponentActivity() {
                 diaryViewModel.jumpToDate(target)
             }
         }
-        if (intent?.getBooleanExtra(ActiveHomeworkWidgetProvider.EXTRA_OPEN_NEXT_HW, false) == true) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_NEXT_HW, false) == true) {
             openNextHwOnLaunch = true
         }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_NEXT_HW = "extra_open_next_hw"
     }
 }

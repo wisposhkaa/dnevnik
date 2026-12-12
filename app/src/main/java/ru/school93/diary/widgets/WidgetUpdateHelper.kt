@@ -35,13 +35,12 @@ object WidgetUpdateHelper {
                 )
             }
 
-            val hwIds = mgr.getAppWidgetIds(ComponentName(appContext, ActiveHomeworkWidgetProvider::class.java))
-            if (hwIds.isNotEmpty()) {
-                mgr.notifyAppWidgetViewDataChanged(hwIds, R.id.widget_hw_list)
+            val quickHwIds = mgr.getAppWidgetIds(ComponentName(appContext, QuickNextHwWidgetProvider::class.java))
+            if (quickHwIds.isNotEmpty()) {
                 appContext.sendBroadcast(
-                    Intent(appContext, ActiveHomeworkWidgetProvider::class.java).apply {
+                    Intent(appContext, QuickNextHwWidgetProvider::class.java).apply {
                         action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, hwIds)
+                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, quickHwIds)
                     }
                 )
             }
@@ -49,5 +48,43 @@ object WidgetUpdateHelper {
 
         WifiSyncServer.notifyPcDataChangedAsync(appContext)
         SupabaseBoardSync.scheduleAutoPushIfEnabled(appContext)
+    }
+
+    fun refreshWidgetsOnly(context: Context) {
+        val appContext = context.applicationContext
+        runCatching {
+            val mgr = AppWidgetManager.getInstance(appContext)
+
+            val dayIds = mgr.getAppWidgetIds(ComponentName(appContext, DayScheduleWidgetProvider::class.java))
+            if (dayIds.isNotEmpty()) {
+                mgr.notifyAppWidgetViewDataChanged(dayIds, R.id.widget_day_list)
+                appContext.sendBroadcast(
+                    Intent(appContext, DayScheduleWidgetProvider::class.java).apply {
+                        action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, dayIds)
+                    }
+                )
+            }
+
+            val nextIds = mgr.getAppWidgetIds(ComponentName(appContext, NextLessonWidgetProvider::class.java))
+            if (nextIds.isNotEmpty()) {
+                appContext.sendBroadcast(
+                    Intent(appContext, NextLessonWidgetProvider::class.java).apply {
+                        action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, nextIds)
+                    }
+                )
+            }
+
+            val quickHwIds = mgr.getAppWidgetIds(ComponentName(appContext, QuickNextHwWidgetProvider::class.java))
+            if (quickHwIds.isNotEmpty()) {
+                appContext.sendBroadcast(
+                    Intent(appContext, QuickNextHwWidgetProvider::class.java).apply {
+                        action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, quickHwIds)
+                    }
+                )
+            }
+        }
     }
 }

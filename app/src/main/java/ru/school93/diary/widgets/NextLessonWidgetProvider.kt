@@ -4,8 +4,11 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +17,8 @@ import kotlinx.coroutines.launch
 import ru.school93.diary.MainActivity
 import ru.school93.diary.R
 import ru.school93.diary.notifications.NotificationFeedbackHelper
+import ru.school93.diary.ui.ThemePrefs
+import java.time.LocalDate
 
 class NextLessonWidgetProvider : AppWidgetProvider() {
 
@@ -22,7 +27,7 @@ class NextLessonWidgetProvider : AppWidgetProvider() {
         val act = intent.action
         if (act == Intent.ACTION_TIME_CHANGED || act == Intent.ACTION_TIMEZONE_CHANGED || act == Intent.ACTION_BOOT_COMPLETED) {
             val mgr = AppWidgetManager.getInstance(context)
-            val ids = mgr.getAppWidgetIds(android.content.ComponentName(context, NextLessonWidgetProvider::class.java))
+            val ids = mgr.getAppWidgetIds(ComponentName(context, NextLessonWidgetProvider::class.java))
             if (ids.isNotEmpty()) onUpdate(context, mgr, ids)
         }
     }
@@ -31,18 +36,28 @@ class NextLessonWidgetProvider : AppWidgetProvider() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                val colors = ThemePrefs.resolveWidgetColors(context)
                 val snap = runCatching { WidgetDataLoader.loadNextLesson(context) }.getOrElse {
                     WidgetNextLessonSnapshot(
                         statusText = "Расписание",
                         subjectName = "Открой дневник",
                         metaText = "Нажми для обновления",
                         homeworkText = null,
-                        targetDate = java.time.LocalDate.now().plusDays(1),
+                        targetDate = LocalDate.now().plusDays(1),
                         nextTransitionMillis = null
                     )
                 }
                 for (widgetId in appWidgetIds) {
                     val views = RemoteViews(context.packageName, R.layout.widget_next_lesson)
+                    views.setInt(R.id.widget_next_bg_fill, "setColorFilter", colors.surface)
+                    views.setInt(R.id.widget_next_bg_stroke, "setColorFilter", colors.outlineVariant)
+                    views.setInt(R.id.widget_next_bar, "setColorFilter", colors.primary)
+                    views.setTextColor(R.id.widget_next_status, colors.primary)
+                    views.setTextColor(R.id.widget_next_timer, colors.onPrimaryContainer)
+                    views.setTextColor(R.id.widget_next_subject, colors.onSurface)
+                    views.setTextColor(R.id.widget_next_meta, colors.onSurfaceVariant)
+                    views.setTextColor(R.id.widget_next_hw, colors.onSurfaceVariant)
+
                     views.setTextViewText(R.id.widget_next_status, snap.statusText)
                     views.setTextViewText(R.id.widget_next_subject, snap.subjectName)
                     views.setTextViewText(R.id.widget_next_meta, snap.metaText)
@@ -57,7 +72,7 @@ class NextLessonWidgetProvider : AppWidgetProvider() {
                             true
                         )
                     } else {
-                        views.setChronometer(R.id.widget_next_timer, android.os.SystemClock.elapsedRealtime(), null, false)
+                        views.setChronometer(R.id.widget_next_timer, SystemClock.elapsedRealtime(), null, false)
                         views.setViewVisibility(R.id.widget_next_timer, View.GONE)
                     }
 
@@ -105,7 +120,7 @@ class NextLessonWidgetProvider : AppWidgetProvider() {
         )
         val at = triggerAtMillis + 1_500L
         runCatching {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && !alarmMgr.canScheduleExactAlarms()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmMgr.canScheduleExactAlarms()) {
                 alarmMgr.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
             } else {
                 alarmMgr.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)

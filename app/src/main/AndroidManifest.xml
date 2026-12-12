@@ -91,22 +91,16 @@
         </receiver>
 
         <receiver
-            android:name=".widgets.ActiveHomeworkWidgetProvider"
+            android:name=".widgets.QuickNextHwWidgetProvider"
             android:exported="true"
-            android:label="dnevnik: Активное ДЗ">
+            android:label="dnevnik: Запись ДЗ на следующий урок">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="ru.school93.diary.ACTION_HW_WIDGET_ROW_CLICK" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info_active_homework" />
+                android:resource="@xml/widget_info_quick_next_hw" />
         </receiver>
-
-        <service
-            android:name=".widgets.ActiveHomeworkRemoteService"
-            android:exported="false"
-            android:permission="android.permission.BIND_REMOTEVIEWS" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

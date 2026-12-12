@@ -1,59 +1,70 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_lesson_row_root"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:paddingVertical="7dp">
+    android:layout_height="wrap_content">
+
+    <ImageView
+        android:id="@+id/row_card_fill"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_pill_fill" />
+
+    <ImageView
+        android:id="@+id/row_card_stroke"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_pill_stroke" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="9dp">
 
         <TextView
             android:id="@+id/row_lesson_num"
-            android:layout_width="22dp"
+            android:layout_width="24dp"
             android:layout_height="wrap_content"
             android:fontFamily="@font/manrope_bold"
             android:text="1."
-            android:textColor="#A3C1E0"
-            android:textSize="12.5sp" />
+            android:textColor="#567799"
+            android:textSize="14sp" />
 
-        <TextView
-            android:id="@+id/row_lesson_subject"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:ellipsize="end"
-            android:fontFamily="@font/manrope_semibold"
-            android:maxLines="1"
-            android:text="Алгебра"
-            android:textColor="#ECEEF2"
-            android:textSize="13sp" />
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/row_lesson_meta"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="@font/manrope_medium"
-            android:paddingStart="8dp"
-            android:text="08:00 • 404"
-            android:textColor="#A7ADB9"
-            android:textSize="11sp" />
+            <TextView
+                android:id="@+id/row_lesson_subject"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="@font/manrope_semibold"
+                android:maxLines="1"
+                android:text="Алгебра"
+                android:textColor="#23262E"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/row_lesson_meta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="@font/manrope_regular"
+                android:maxLines="1"
+                android:paddingTop="1dp"
+                android:text="08:00 – 08:40 • каб. 404"
+                android:textColor="#5A606D"
+                android:textSize="11.5sp" />
+        </LinearLayout>
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/row_lesson_hw"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:fontFamily="@font/manrope_regular"
-        android:maxLines="2"
-        android:paddingStart="22dp"
-        android:paddingTop="3dp"
-        android:textColor="#D7E6F5"
-        android:textSize="11sp"
-        android:visibility="gone" />
-</LinearLayout>
+</FrameLayout>

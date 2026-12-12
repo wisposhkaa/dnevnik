@@ -1,6 +1,9 @@
 package ru.school93.diary.ui
 
 import android.Manifest
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,6 +50,7 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -68,6 +73,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,7 +85,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -95,6 +107,11 @@ import ru.school93.diary.sync.WifiSyncService
 import ru.school93.diary.updates.AvailableUpdate
 import ru.school93.diary.updates.GitHubUpdater
 import ru.school93.diary.updates.InstallLaunchResult
+import ru.school93.diary.widgets.DayScheduleWidgetProvider
+import ru.school93.diary.widgets.NextLessonWidgetProvider
+import ru.school93.diary.widgets.QuickNextHwWidgetProvider
+import ru.school93.diary.widgets.WidgetDataLoader
+import ru.school93.diary.widgets.WidgetUpdateHelper
 
 data class InstalledAppItem(
     val label: String,
@@ -112,8 +129,13 @@ fun NotificationSettingsScreen(
 
     var listenerSectionExpanded by remember { mutableStateOf(false) }
     var themeSectionExpanded by remember { mutableStateOf(false) }
+    var widgetsSectionExpanded by remember { mutableStateOf(false) }
     var pcSyncSectionExpanded by remember { mutableStateOf(false) }
     val selectedTheme by ThemePrefs.currentTheme.collectAsState()
+    var nextLessonOffsetSec by remember {
+        mutableIntStateOf(WidgetDataLoader.getNextLessonOffsetSeconds(context))
+    }
+    var widgetPinHint by remember { mutableStateOf<String?>(null) }
 
     var listenerFeatureEnabled by remember {
         mutableStateOf(NotificationSettingsPrefs.isListenerFeatureEnabled(context))
@@ -440,7 +462,10 @@ fun NotificationSettingsScreen(
                     AppThemePalette.entries.forEach { palette ->
                         val isSelected = selectedTheme == palette
                         Surface(
-                            onClick = { ThemePrefs.setTheme(context, palette) },
+                            onClick = {
+                                ThemePrefs.setTheme(context, palette)
+                                WidgetUpdateHelper.refreshWidgetsOnly(context)
+                            },
                             shape = RoundedCornerShape(12.dp),
                             color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.background,
                             border = BorderStroke(
@@ -482,7 +507,99 @@ fun NotificationSettingsScreen(
                 }
             }
 
-            // 3. Синхронизация с ПК
+            // 3. Виджеты
+            SettingsGroupCard(
+                icon = Icons.Outlined.Widgets,
+                title = "Виджеты",
+                subtitle = null,
+                expanded = widgetsSectionExpanded,
+                onClickHeader = { widgetsSectionExpanded = !widgetsSectionExpanded }
+            ) {
+                WidgetOfferRow(
+                    title = "Запись ДЗ на следующий урок",
+                    onAdd = {
+                        widgetPinHint = requestPinWidget(context, QuickNextHwWidgetProvider::class.java)
+                    }
+                )
+                WidgetOfferRow(
+                    title = "Уроки дня",
+                    onAdd = {
+                        widgetPinHint = requestPinWidget(context, DayScheduleWidgetProvider::class.java)
+                    }
+                )
+                InnerSettingsBlock {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Следующий урок",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                widgetPinHint = requestPinWidget(context, NextLessonWidgetProvider::class.java)
+                            }
+                        ) {
+                            Text("Добавить")
+                        }
+                    }
+                    Text(
+                        text = "Смещение звонка: ${if (nextLessonOffsetSec > 0) "+$nextLessonOffsetSec" else "$nextLessonOffsetSec"} сек",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val applyOffset = { nextVal: Int ->
+                            val clamped = nextVal.coerceIn(-300, 300)
+                            nextLessonOffsetSec = clamped
+                            WidgetDataLoader.setNextLessonOffsetSeconds(context, clamped)
+                            WidgetUpdateHelper.refreshWidgetsOnly(context)
+                        }
+                        val pad = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                        OutlinedButton(
+                            onClick = { applyOffset(nextLessonOffsetSec - 5) },
+                            contentPadding = pad,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("-5") }
+                        OutlinedButton(
+                            onClick = { applyOffset(nextLessonOffsetSec - 1) },
+                            contentPadding = pad,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("-1") }
+                        OutlinedButton(
+                            onClick = { applyOffset(0) },
+                            contentPadding = pad,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("0") }
+                        OutlinedButton(
+                            onClick = { applyOffset(nextLessonOffsetSec + 1) },
+                            contentPadding = pad,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("+1") }
+                        OutlinedButton(
+                            onClick = { applyOffset(nextLessonOffsetSec + 5) },
+                            contentPadding = pad,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("+5") }
+                    }
+                }
+
+                widgetPinHint?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // 4. Синхронизация с ПК
             SettingsGroupCard(
                 icon = Icons.Outlined.Sync,
                 title = "Синхронизация с ПК",
@@ -622,6 +739,52 @@ fun NotificationSettingsScreen(
                     }
                 }
             }
+
+            // 6. Обратная связь
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp)
+                ) {
+                    Text(
+                        text = "Обратная связь",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    val tgColor = MaterialTheme.colorScheme.primary
+                    val tgAnnotated = remember(tgColor) {
+                        buildAnnotatedString {
+                            append("Телеграм: ")
+                            withLink(
+                                LinkAnnotation.Url(
+                                    url = "https://t.me/wisposhka",
+                                    styles = TextLinkStyles(
+                                        style = SpanStyle(
+                                            color = tgColor,
+                                            fontWeight = FontWeight.Medium,
+                                            textDecoration = TextDecoration.Underline
+                                        )
+                                    )
+                                )
+                            ) {
+                                append("@wisposhka")
+                            }
+                        }
+                    }
+                    Text(
+                        text = tgAnnotated,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    )
+                }
+            }
         }
     }
 
@@ -649,7 +812,7 @@ fun NotificationSettingsScreen(
 private fun SettingsGroupCard(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    subtitle: String?,
     expanded: Boolean,
     onClickHeader: () -> Unit,
     content: @Composable () -> Unit
@@ -677,11 +840,13 @@ private fun SettingsGroupCard(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 Icon(
                     imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
@@ -706,6 +871,41 @@ private fun SettingsGroupCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun WidgetOfferRow(
+    title: String,
+    onAdd: () -> Unit
+) {
+    InnerSettingsBlock {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = onAdd) {
+                Text("Добавить")
+            }
+        }
+    }
+}
+
+private fun requestPinWidget(context: Context, providerClass: Class<*>): String? {
+    val mgr = AppWidgetManager.getInstance(context)
+    val cn = ComponentName(context, providerClass)
+    return if (mgr.isRequestPinAppWidgetSupported) {
+        val requested = runCatching { mgr.requestPinAppWidget(cn, null, null) }.getOrDefault(false)
+        if (requested) null
+        else "Удерживай экран домой → Виджеты → dnevnik"
+    } else {
+        "Удерживай пустое место на рабочем столе → Виджеты → dnevnik"
     }
 }
 

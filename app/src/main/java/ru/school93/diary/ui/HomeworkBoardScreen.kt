@@ -795,7 +795,10 @@ private fun BoardPersonDetailView(
                     .padding(horizontal = 6.dp, vertical = 8.dp)
             ) {
                 IconButton(
-                    onClick = { weekMonday = weekMonday.minusWeeks(1) },
+                    onClick = {
+                        weekMonday = weekMonday.minusWeeks(1)
+                        selectedDow = 6
+                    },
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Пред. неделя")
@@ -854,7 +857,10 @@ private fun BoardPersonDetailView(
                 }
 
                 IconButton(
-                    onClick = { weekMonday = weekMonday.plusWeeks(1) },
+                    onClick = {
+                        weekMonday = weekMonday.plusWeeks(1)
+                        selectedDow = 1
+                    },
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "След. неделя")
