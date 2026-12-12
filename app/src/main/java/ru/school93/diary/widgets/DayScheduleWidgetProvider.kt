@@ -15,7 +15,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import ru.school93.diary.MainActivity
 import ru.school93.diary.R
+import ru.school93.diary.data.ScheduleSeed
 import ru.school93.diary.notifications.NotificationFeedbackHelper
+import ru.school93.diary.ui.ThemePrefs
+import ru.school93.diary.ui.WidgetThemeColors
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -62,15 +65,24 @@ class DayScheduleWidgetProvider : AppWidgetProvider() {
         mgr: AppWidgetManager,
         widgetId: Int
     ) {
+        val colors = ThemePrefs.resolveWidgetColors(context)
         val snapshot = WidgetDataLoader.loadDaySnapshot(context, widgetId)
         val views = RemoteViews(context.packageName, R.layout.widget_day_schedule)
 
+        views.setInt(R.id.widget_day_bg_fill, "setColorFilter", colors.background)
+        views.setInt(R.id.widget_day_bg_stroke, "setColorFilter", colors.outlineVariant)
+        views.setTextColor(R.id.widget_day_title, colors.onSurface)
+        views.setInt(R.id.widget_day_toggle_fill, "setColorFilter", colors.primaryContainer)
+        views.setInt(R.id.widget_day_toggle_stroke, "setColorFilter", colors.primaryBorderTint)
+        views.setTextColor(R.id.widget_day_toggle, colors.onPrimaryContainer)
+        views.setTextColor(R.id.widget_day_empty, colors.onSurfaceVariant)
+
         val ru = Locale("ru")
-        val prefix = if (snapshot.isTomorrowMode) "Завтра" else "Текущий"
+        val prefix = if (snapshot.isTomorrowMode) "Завтра" else "Сегодня"
         val dateLabel = snapshot.date.format(DateTimeFormatter.ofPattern("EEE, d MMM", ru))
         val warn = if (snapshot.isIncomplete) " (!)" else ""
         views.setTextViewText(R.id.widget_day_title, "$prefix • $dateLabel$warn")
-        views.setTextViewText(R.id.widget_day_toggle, if (snapshot.isTomorrowMode) "Текущий" else "Завтра")
+        views.setTextViewText(R.id.widget_day_toggle, if (snapshot.isTomorrowMode) "Сегодня" else "Завтра")
 
         val toggleIntent = Intent(context, DayScheduleWidgetProvider::class.java).apply {
             action = ACTION_TOGGLE_DAY
@@ -83,7 +95,7 @@ class DayScheduleWidgetProvider : AppWidgetProvider() {
             toggleIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        views.setOnClickPendingIntent(R.id.widget_day_toggle, togglePending)
+        views.setOnClickPendingIntent(R.id.widget_day_toggle_wrap, togglePending)
 
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -147,10 +159,12 @@ private class DayScheduleFactory(
     private val widgetId: Int
 ) : RemoteViewsService.RemoteViewsFactory {
     private var snapshot: WidgetDaySnapshot? = null
+    private var themeColors: WidgetThemeColors? = null
 
     override fun onCreate() {}
 
     override fun onDataSetChanged() {
+        themeColors = ThemePrefs.resolveWidgetColors(context)
         snapshot = runCatching {
             runBlocking(Dispatchers.IO) {
                 WidgetDataLoader.loadDaySnapshot(context, widgetId)
@@ -160,6 +174,7 @@ private class DayScheduleFactory(
 
     override fun onDestroy() {
         snapshot = null
+        themeColors = null
     }
 
     override fun getCount(): Int = snapshot?.lessons?.size ?: 0
@@ -168,20 +183,21 @@ private class DayScheduleFactory(
         val snap = snapshot ?: return RemoteViews(context.packageName, R.layout.widget_day_lesson_row)
         val item = snap.lessons.getOrNull(position)
             ?: return RemoteViews(context.packageName, R.layout.widget_day_lesson_row)
+        val colors = themeColors ?: ThemePrefs.resolveWidgetColors(context)
 
         val views = RemoteViews(context.packageName, R.layout.widget_day_lesson_row)
+        views.setInt(R.id.row_card_fill, "setColorFilter", colors.surface)
+        views.setInt(R.id.row_card_stroke, "setColorFilter", colors.outlineVariant)
+        views.setTextColor(R.id.row_lesson_num, colors.primary)
+        views.setTextColor(R.id.row_lesson_subject, colors.onSurface)
+        views.setTextColor(R.id.row_lesson_meta, colors.onSurfaceVariant)
+
         views.setTextViewText(R.id.row_lesson_num, "${item.lessonNumber}.")
         views.setTextViewText(R.id.row_lesson_subject, item.subjectName)
-        val roomShort = if (item.room == "—") "—" else item.room
-        views.setTextViewText(R.id.row_lesson_meta, "${item.startTime} • $roomShort")
-
-        if (item.homeworkPreview.isNotBlank()) {
-            views.setViewVisibility(R.id.row_lesson_hw, View.VISIBLE)
-            val prefix = if (item.isDone) "✓ " else ""
-            views.setTextViewText(R.id.row_lesson_hw, "$prefix${item.homeworkPreview}")
-        } else {
-            views.setViewVisibility(R.id.row_lesson_hw, View.GONE)
-        }
+        views.setTextViewText(
+            R.id.row_lesson_meta,
+            "${item.startTime} – ${item.endTime} • ${ScheduleSeed.formatRoom(item.room)}"
+        )
 
         val fillIn = Intent().apply {
             putExtra(NotificationFeedbackHelper.EXTRA_OPEN_DATE, snap.date.toString())

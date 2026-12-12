@@ -210,7 +210,12 @@ class WifiSyncServer(private val context: Context) {
 
                 val slots = dao.getAllScheduleSlotsSync()
                 val overrides = dao.getHomeworkInRangeSync(fromStr, toStr) // wait, let's get overrides properly below
-                val subjects = dao.getAllSubjectsSync().map { it.name }
+                val futureOverrides = dao.getOverridesFromDateSync(today.toString())
+                val subjects = (slots.map { it.subjectName } + futureOverrides.map { it.subjectName })
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                    .sortedBy { it.lowercase() }
                 val hw = overrides
 
                 val ovSlotsArr = JSONArray()

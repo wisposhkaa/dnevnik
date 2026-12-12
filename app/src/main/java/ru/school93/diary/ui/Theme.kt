@@ -1,6 +1,7 @@
 package ru.school93.diary.ui
 
 import android.content.Context
+import android.content.res.Configuration
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -9,6 +10,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -71,7 +73,37 @@ object ThemePrefs {
             .apply()
         currentTheme.value = palette
     }
+
+    fun resolveWidgetColors(context: Context): WidgetThemeColors {
+        init(context)
+        val systemDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val scheme = resolveColorScheme(currentTheme.value, systemDark)
+        return WidgetThemeColors(
+            background = scheme.background.toArgb(),
+            surface = scheme.surface.toArgb(),
+            primary = scheme.primary.toArgb(),
+            primaryContainer = scheme.primaryContainer.toArgb(),
+            onPrimaryContainer = scheme.onPrimaryContainer.toArgb(),
+            onSurface = scheme.onSurface.toArgb(),
+            onSurfaceVariant = scheme.onSurfaceVariant.toArgb(),
+            outlineVariant = scheme.outlineVariant.toArgb(),
+            primaryBorderTint = scheme.primary.copy(alpha = 0.30f).toArgb()
+        )
+    }
 }
+
+data class WidgetThemeColors(
+    val background: Int,
+    val surface: Int,
+    val primary: Int,
+    val primaryContainer: Int,
+    val onPrimaryContainer: Int,
+    val onSurface: Int,
+    val onSurfaceVariant: Int,
+    val outlineVariant: Int,
+    val primaryBorderTint: Int
+)
 
 // 1. Синяя (по умолчанию) — мягкий пастельный сине-серый и тёплый кремовый фон
 private val BlueLightColors = lightColorScheme(

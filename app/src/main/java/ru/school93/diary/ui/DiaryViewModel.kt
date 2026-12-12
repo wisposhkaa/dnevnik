@@ -120,16 +120,21 @@ class DiaryViewModel(application: Application) : AndroidViewModel(application) {
         weekOffset,
         selectedDayOfWeek,
         dao.observeAllScheduleSlots(),
-        dao.observeAllSubjects(),
+        dao.observeOverridesInRange(today.toString(), today.plusDays(90).toString()),
         weekRangeFlow
-    ) { offset, dayOfWeek, allSlots, subjects, weekData ->
+    ) { offset, dayOfWeek, allSlots, futureOverrides, weekData ->
         val (weekHomework, weekOverrides, weekMetas) = weekData
         val monday = referenceMonday.plusWeeks(offset)
         val selectedDate = monday.plusDays((dayOfWeek - 1).toLong())
         val hwByDate = weekHomework.groupBy { it.date }
         val overridesByDate = weekOverrides.groupBy { it.date }
         val metasByDate = weekMetas.associateBy { it.date }
-        val subjectNames = subjects.map { it.name }.ifEmpty { ScheduleSeed.builtInSubjects }
+        val subjectNames = (allSlots.map { it.subjectName } + futureOverrides.map { it.subjectName })
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sortedBy { it.lowercase() }
+            .ifEmpty { ScheduleSeed.initialScheduleSlots.map { it.subjectName }.distinct().sortedBy { it.lowercase() } }
 
         val days = (1..6).map { dow ->
             val d = monday.plusDays((dow - 1).toLong())
@@ -243,10 +248,12 @@ class DiaryViewModel(application: Application) : AndroidViewModel(application) {
 
     fun previousWeek() {
         weekOffset.value -= 1L
+        selectedDayOfWeek.value = 1
     }
 
     fun nextWeek() {
         weekOffset.value += 1L
+        selectedDayOfWeek.value = 1
     }
 
     fun jumpToCurrentWeek() {
@@ -339,18 +346,27 @@ class DiaryViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    suspend fun findNextLessonTarget(rawSubject: String): NextLessonTarget =
+    suspend fun findNextLessonTarget(
+        rawSubject: String,
+        ignoreSaturday: Boolean = false
+    ): NextLessonTarget =
         withContext(Dispatchers.IO) {
             val todayDate = LocalDate.now()
             val clean = rawSubject.trim()
-            val knownSubjects = dao.getAllSubjectsSync().map { it.name }.ifEmpty { ScheduleSeed.builtInSubjects }
-            val normalized = SubjectNormalizer.normalizeSubject(clean, knownSubjects)
             val baseSlots = dao.getAllScheduleSlotsSync()
+            val futureOverrides = dao.getOverridesFromDateSync(todayDate.toString())
+            val knownSubjects = (baseSlots.map { it.subjectName } + futureOverrides.map { it.subjectName })
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .ifEmpty { ScheduleSeed.builtInSubjects }
+            val normalized = SubjectNormalizer.normalizeSubject(clean, knownSubjects)
 
             if (normalized.isNotBlank()) {
                 for (offset in 1L..21L) {
                     val d = todayDate.plusDays(offset)
                     if (d.dayOfWeek == DayOfWeek.SUNDAY) continue
+                    if (ignoreSaturday && d.dayOfWeek == DayOfWeek.SATURDAY) continue
                     val ov = dao.getOverridesForDateSync(d.toString())
                     if (ov.isNotEmpty()) {
                         val match = ov.firstOrNull {
@@ -385,7 +401,9 @@ class DiaryViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             var fallback = todayDate.plusDays(1)
-            while (fallback.dayOfWeek == DayOfWeek.SUNDAY) fallback = fallback.plusDays(1)
+            while (fallback.dayOfWeek == DayOfWeek.SUNDAY || (ignoreSaturday && fallback.dayOfWeek == DayOfWeek.SATURDAY)) {
+                fallback = fallback.plusDays(1)
+            }
             NextLessonTarget(
                 date = fallback,
                 lessonNumber = null,

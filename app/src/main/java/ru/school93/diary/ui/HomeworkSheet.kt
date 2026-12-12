@@ -194,7 +194,7 @@ fun HomeworkEditorSheet(
     allSubjects: List<String>,
     onImportPhotos: suspend (List<Uri>) -> List<String>,
     onFindUpcomingDates: suspend (String, LocalDate) -> List<LocalDate>,
-    onFindNextLessonTarget: suspend (String) -> NextLessonTarget,
+    onFindNextLessonTarget: suspend (String, Boolean) -> NextLessonTarget,
     onMoveHomework: (HomeworkEntryEntity, LocalDate) -> Unit,
     onDismiss: () -> Unit,
     onSaveSlot: (
@@ -250,9 +250,11 @@ fun HomeworkEditorSheet(
         )
     }
     var nextLessonTarget by remember(modal) { mutableStateOf<NextLessonTarget?>(null) }
+    var ignoreSaturday by remember(modal) { mutableStateOf(false) }
     if (modal is ActiveHomeworkModal.NextLessonModal) {
-        LaunchedEffect(subjectText) {
-            nextLessonTarget = if (subjectText.isBlank()) null else onFindNextLessonTarget(subjectText)
+        LaunchedEffect(subjectText, ignoreSaturday) {
+            nextLessonTarget = if (subjectText.isBlank()) null
+            else onFindNextLessonTarget(subjectText, ignoreSaturday)
         }
     }
     var homeworkText by remember(modal) {
@@ -372,6 +374,20 @@ fun HomeworkEditorSheet(
                         onValueChange = { subjectText = it },
                         allSubjects = allSubjects
                     )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { ignoreSaturday = !ignoreSaturday }
+                            .padding(vertical = 2.dp)
+                    ) {
+                        Checkbox(checked = ignoreSaturday, onCheckedChange = { ignoreSaturday = it })
+                        Text(
+                            text = "Игнорировать субботу",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
                 }
 
                 is ActiveHomeworkModal.NextLessonModal -> {
@@ -390,6 +406,20 @@ fun HomeworkEditorSheet(
                         onValueChange = { subjectText = it },
                         allSubjects = allSubjects
                     )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { ignoreSaturday = !ignoreSaturday }
+                            .padding(vertical = 2.dp)
+                    ) {
+                        Checkbox(checked = ignoreSaturday, onCheckedChange = { ignoreSaturday = it })
+                        Text(
+                            text = "Игнорировать субботу",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
                     nextLessonTarget?.let { target ->
                         val fmt = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("ru"))
                         val targetLabel = if (target.foundInSchedule && target.lessonNumber != null) {
@@ -604,7 +634,12 @@ fun HomeworkEditorSheet(
                             }
 
                             is ActiveHomeworkModal.NextLessonModal -> {
-                                val dest = nextLessonTarget?.date ?: modal.today.plusDays(1)
+                                val fallback = generateSequence(modal.today.plusDays(1)) { it.plusDays(1) }
+                                    .first { d ->
+                                        d.dayOfWeek != DayOfWeek.SUNDAY &&
+                                            (!ignoreSaturday || d.dayOfWeek != DayOfWeek.SATURDAY)
+                                    }
+                                val dest = nextLessonTarget?.date ?: fallback
                                 onSaveNextLesson(
                                     dest,
                                     subjectText,
