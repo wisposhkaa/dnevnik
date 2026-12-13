@@ -29,7 +29,7 @@
 
 namespace dnevnik {
 
-inline constexpr const char* PC_APP_VERSION = "1.9.5";
+inline constexpr const char* PC_APP_VERSION = "1.9.6";
 inline constexpr const char* GITHUB_REPO = "wisposhkaa/dnevnik";
 
 inline std::wstring to_wide(const std::string& s) {
