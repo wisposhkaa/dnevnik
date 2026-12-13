@@ -1059,4 +1059,225 @@ public:
     }
 };
 
+// -----------------------------------------------------------------------------
+// GitHub Auto-Update Dialog (startup prompt & manual check from tray)
+// -----------------------------------------------------------------------------
+class UpdateDialog : public D2dModalDialog {
+    static constexpr UINT WM_UPD_CHECK_DONE = WM_APP + 111;
+    static constexpr UINT WM_UPD_PROGRESS   = WM_APP + 112;
+    static constexpr UINT WM_UPD_DL_DONE    = WM_APP + 113;
+
+    static constexpr int ID_BTN_BROWSER = 10;
+    static constexpr int ID_BTN_RETRY   = 11;
+
+    std::optional<PcAvailableUpdate> update_;
+    bool checking_ = false;
+    bool downloading_ = false;
+    float progress_ = 0.0f;
+    std::wstring statusText_;
+    std::wstring errorText_;
+
+    struct CheckMsg { PcUpdateCheckResult res; };
+    struct DlMsg { bool ok = false; std::wstring path; std::wstring err; };
+
+    void start_check() {
+        checking_ = true;
+        errorText_.clear();
+        statusText_ = L"Проверка обновлений на GitHub...";
+        HWND target = hwnd_;
+        std::thread([target]() {
+            auto* m = new CheckMsg{ PcUpdater::check_for_update() };
+            if (IsWindow(target)) PostMessageW(target, WM_UPD_CHECK_DONE, 0, reinterpret_cast<LPARAM>(m));
+            else delete m;
+        }).detach();
+    }
+
+    void start_download() {
+        if (!update_.has_value() || downloading_) return;
+        std::wstring selfPath = PcUpdater::self_exe_path();
+        if (selfPath.empty()) { errorText_ = L"Не определён путь приложения."; return; }
+        std::wstring destPath = selfPath + L".new";
+        std::string url = update_->exeDownloadUrl;
+
+        downloading_ = true;
+        progress_ = 0.0f;
+        errorText_.clear();
+        statusText_ = L"Скачивание dnevnik-pc.exe...";
+        HWND target = hwnd_;
+
+        std::thread([url, destPath, target]() {
+            auto* m = new DlMsg();
+            std::string err;
+            m->ok = PcUpdater::download_exe(url, destPath, [target](float p) {
+                if (IsWindow(target)) PostMessageW(target, WM_UPD_PROGRESS, (WPARAM)std::clamp((int)(p * 1000.0f), 0, 1000), 0);
+            }, err);
+            m->path = destPath;
+            m->err = to_wide(err);
+            if (IsWindow(target)) PostMessageW(target, WM_UPD_DL_DONE, 0, reinterpret_cast<LPARAM>(m));
+            else {
+                if (m->ok) DeleteFileW(destPath.c_str());
+                delete m;
+            }
+        }).detach();
+    }
+
+public:
+    std::wstring downloadedExePath;
+
+    explicit UpdateDialog(D2dEngine& d2d, std::optional<PcAvailableUpdate> preloaded = std::nullopt)
+        : D2dModalDialog(d2d, preloaded.has_value() ? L"Доступно обновление" : L"Проверка обновлений", 400, 268),
+          update_(std::move(preloaded)) {
+        if (!update_.has_value()) {
+            checking_ = true;
+            statusText_ = L"Проверка обновлений на GitHub...";
+        }
+    }
+
+    ~UpdateDialog() override = default;
+
+    bool on_key(UINT vk) override {
+        if (vk == VK_ESCAPE && downloading_) return true;
+        if (vk == VK_RETURN && update_.has_value() && !downloading_ && !checking_) {
+            start_download();
+            return true;
+        }
+        return false;
+    }
+
+    void on_paint(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* br, float w, float h) override {
+        if (!hwnd_) return;
+        if (checking_ && !update_.has_value()) {
+            start_check_once();
+        }
+
+        if (update_.has_value()) {
+            std::wstring verLine = L"Текущая версия: v" + to_wide(PC_APP_VERSION) +
+                                   L"  →  новая: v" + to_wide(update_->versionName);
+            br->SetColor(col(0xF5F5F7));
+            rt->DrawTextW(verLine.c_str(), (UINT32)verLine.size(), d2d_.fmt_body(), { 18, 48, w - 18, 74 }, br);
+
+            if (!update_->releaseNotes.empty()) {
+                D2D1_RECT_F box{ 18, 78, w - 18, h - 108 };
+                br->SetColor(col(0x16181C));
+                rt->FillRoundedRectangle(D2D1::RoundedRect(box, 10, 10), br);
+                br->SetColor(col(0x2A2D35));
+                rt->DrawRoundedRectangle(D2D1::RoundedRect(box, 10, 10), br, 1.0f);
+
+                std::wstring notes = to_wide(update_->releaseNotes);
+                D2D1_RECT_F tr{ box.left + 10, box.top + 8, box.right - 10, box.bottom - 8 };
+                rt->PushAxisAlignedClip(tr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                br->SetColor(col(0xB4B8C2));
+                rt->DrawTextW(notes.c_str(), (UINT32)notes.size(), d2d_.fmt_meta(), tr, br);
+                rt->PopAxisAlignedClip();
+            } else {
+                br->SetColor(col(0x8E929B));
+                std::wstring hint = L"Новая версия дневника для ПК готова к установке.";
+                rt->DrawTextW(hint.c_str(), (UINT32)hint.size(), d2d_.fmt_meta(), { 18, 84, w - 18, 120 }, br);
+            }
+
+            if (downloading_) {
+                D2D1_RECT_F track{ 18, h - 92, w - 18, h - 84 };
+                br->SetColor(col(0x282B32));
+                rt->FillRoundedRectangle(D2D1::RoundedRect(track, 4, 4), br);
+                float fillW = std::max(8.0f, (track.right - track.left) * std::clamp(progress_, 0.0f, 1.0f));
+                D2D1_RECT_F fill{ track.left, track.top, std::min(track.right, track.left + fillW), track.bottom };
+                br->SetColor(col(0xF5F5F7));
+                rt->FillRoundedRectangle(D2D1::RoundedRect(fill, 4, 4), br);
+
+                int pct = (int)(progress_ * 100.0f);
+                std::wstring dlTxt = L"Скачивание dnevnik-pc.exe (" + std::to_wstring(pct) + L"%)...";
+                br->SetColor(col(0xA3C1E0));
+                rt->DrawTextW(dlTxt.c_str(), (UINT32)dlTxt.size(), d2d_.fmt_meta(), { 18, h - 76, w - 18, h - 54 }, br);
+            } else if (!errorText_.empty()) {
+                br->SetColor(col(0xF87171));
+                rt->DrawTextW(errorText_.c_str(), (UINT32)errorText_.size(), d2d_.fmt_meta(), { 18, h - 96, w - 18, h - 56 }, br);
+            }
+
+            if (!downloading_) {
+                if (!errorText_.empty()) {
+                    draw_button(rt, br, { 18, h - 50, 114, h - 16 }, ID_BTN_BROWSER, L"Браузер", false);
+                }
+                draw_button(rt, br, { w - 224, h - 50, w - 134, h - 16 }, DLG_ID_CANCEL, L"Позже", false);
+                draw_button(rt, br, { w - 126, h - 50, w - 18, h - 16 }, DLG_ID_OK, L"Обновить", true);
+            } else {
+                draw_button(rt, br, { w - 126, h - 50, w - 18, h - 16 }, DLG_ID_OK, L"Загрузка...", true, false);
+            }
+        } else {
+            br->SetColor(col(!errorText_.empty() ? 0xF87171 : 0xD4D7DD));
+            const std::wstring& msg = !errorText_.empty() ? errorText_ : statusText_;
+            rt->DrawTextW(msg.c_str(), (UINT32)msg.size(), d2d_.fmt_body(), { 18, 66, w - 18, h - 72 }, br);
+
+            if (!checking_) {
+                if (!errorText_.empty()) {
+                    draw_button(rt, br, { w - 234, h - 50, w - 134, h - 16 }, ID_BTN_RETRY, L"Повторить", false);
+                }
+                draw_button(rt, br, { w - 126, h - 50, w - 18, h - 16 }, DLG_ID_CANCEL, L"Закрыть", true);
+            }
+        }
+    }
+
+    void on_click(int id, float, float) override {
+        if (id == DLG_ID_OK && update_.has_value() && !downloading_) {
+            start_download();
+        } else if (id == ID_BTN_RETRY && !checking_) {
+            start_check();
+        } else if (id == ID_BTN_BROWSER && update_.has_value()) {
+            ShellExecuteW(nullptr, L"open", to_wide(update_->htmlUrl).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+    }
+
+    LRESULT on_custom(UINT msg, WPARAM wp, LPARAM lp) override {
+        if (msg == WM_SHOWWINDOW && wp == TRUE && checking_ && !update_.has_value()) {
+            start_check_once();
+            return 0;
+        }
+        if (msg == WM_UPD_CHECK_DONE && lp) {
+            auto* m = reinterpret_cast<CheckMsg*>(lp);
+            checking_ = false;
+            if (m->res.update.has_value()) {
+                update_ = std::move(m->res.update);
+                statusText_.clear();
+                errorText_.clear();
+                SetWindowTextW(hwnd_, L"Доступно обновление");
+                title_ = L"Доступно обновление";
+            } else if (!m->res.errorMessage.empty()) {
+                errorText_ = L"Не удалось проверить обновления: " + to_wide(m->res.errorMessage);
+            } else {
+                statusText_ = L"Установлена актуальная версия (v" + to_wide(PC_APP_VERSION) + L").";
+            }
+            delete m;
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return 1;
+        }
+        if (msg == WM_UPD_PROGRESS) {
+            progress_ = std::clamp((int)wp / 1000.0f, 0.0f, 1.0f);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return 1;
+        }
+        if (msg == WM_UPD_DL_DONE && lp) {
+            auto* m = reinterpret_cast<DlMsg*>(lp);
+            downloading_ = false;
+            if (m->ok) {
+                downloadedExePath = std::move(m->path);
+                delete m;
+                close_dialog(true);
+            } else {
+                errorText_ = m->err.empty() ? L"Не удалось скачать обновление. Попробуй открыть в браузере." : m->err;
+                delete m;
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
+            return 1;
+        }
+        return 0;
+    }
+
+private:
+    bool checkStarted_ = false;
+    void start_check_once() {
+        if (checkStarted_) return;
+        checkStarted_ = true;
+        start_check();
+    }
+};
+
 } // namespace dnevnik

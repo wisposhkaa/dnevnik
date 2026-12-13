@@ -16,6 +16,7 @@ constexpr UINT WM_APP_HOOK_WHEEL   = WM_APP + 12;
 constexpr UINT WM_APP_SYNC_DONE    = WM_APP + 13;
 constexpr UINT WM_APP_MUTATION_OK  = WM_APP + 14;
 constexpr UINT WM_APP_PHONE_PUSH   = WM_APP + 15;
+constexpr UINT WM_APP_UPDATE_FOUND = WM_APP + 16;
 
 inline void suppress_dwm_border(HWND hwnd) {
     // DWMWA_BORDER_COLOR = 34, DWMWA_COLOR_NONE = 0xFFFFFFFE
@@ -60,6 +61,24 @@ inline void restore_widget_if_hidden(HWND hwnd, bool suppress) {
     }
 }
 
+inline bool file_exists_w(const std::wstring& path) {
+    if (path.empty()) return false;
+    DWORD attr = GetFileAttributesW(path.c_str());
+    return attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+inline std::wstring resolve_restorable_wallpaper(const std::wstring& savedPath) {
+    if (savedPath.empty()) return {};
+    if (file_exists_w(savedPath)) return savedPath;
+    wchar_t appData[MAX_PATH]{};
+    DWORD len = GetEnvironmentVariableW(L"APPDATA", appData, MAX_PATH);
+    if (len > 0 && len < MAX_PATH) {
+        std::wstring transcoded = std::wstring(appData) + L"\\Microsoft\\Windows\\Themes\\TranscodedWallpaper";
+        if (file_exists_w(transcoded)) return transcoded;
+    }
+    return {};
+}
+
 struct WallpaperAttachInfo {
     bool behindIcons = false;
     HWND hostHwnd = nullptr;
@@ -70,8 +89,8 @@ inline WallpaperAttachInfo attach_as_wallpaper(HWND hwnd) {
     int wPx = GetSystemMetrics(SM_CXSCREEN);
     int hPx = GetSystemMetrics(SM_CYSCREEN);
 
-    wchar_t wpPath[MAX_PATH]{};
-    SystemParametersInfoW(SPI_GETDESKWALLPAPER, MAX_PATH, wpPath, 0);
+    wchar_t wpPath[1024]{};
+    SystemParametersInfoW(SPI_GETDESKWALLPAPER, 1024, wpPath, 0);
 
     LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
@@ -92,6 +111,7 @@ inline WallpaperAttachInfo attach_as_wallpaper(HWND hwnd) {
         }, reinterpret_cast<LPARAM>(&behind));
 
         if (behind) {
+            if (!IsWindowVisible(behind)) ShowWindow(behind, SW_SHOWNOACTIVATE);
             LONG_PTR st = GetWindowLongPtrW(hwnd, GWL_STYLE);
             SetWindowLongPtrW(hwnd, GWL_STYLE, (st & ~WS_POPUP) | WS_CHILD | WS_VISIBLE);
             SetParent(hwnd, behind);
@@ -105,6 +125,7 @@ inline WallpaperAttachInfo attach_as_wallpaper(HWND hwnd) {
             LONG_PTR st = GetWindowLongPtrW(hwnd, GWL_STYLE);
             SetWindowLongPtrW(hwnd, GWL_STYLE, (st & ~WS_POPUP) | WS_CHILD | WS_VISIBLE);
             if (childWorker) {
+                if (!IsWindowVisible(childWorker)) ShowWindow(childWorker, SW_SHOWNOACTIVATE);
                 SetParent(hwnd, childWorker);
                 SetWindowPos(hwnd, nullptr, 0, 0, wPx, hPx, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
                 return { true, childWorker, wpPath };
@@ -128,15 +149,19 @@ inline void detach_and_destroy_wallpaper(HWND& hwnd, const WallpaperAttachInfo& 
     SetParent(hwnd, nullptr);
     DestroyWindow(hwnd);
     hwnd = nullptr;
-    if (info.hostHwnd) {
-        RedrawWindow(info.hostHwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+
+    HWND progman = FindWindowW(L"Progman", nullptr);
+    if (info.behindIcons && info.hostHwnd && info.hostHwnd != progman) {
+        // Hide the spawned WorkerW host so stale pixels never cover Progman during/after restore
+        ShowWindow(info.hostHwnd, SW_HIDE);
     }
-    if (HWND progman = FindWindowW(L"Progman", nullptr)) {
+    if (progman) {
         RedrawWindow(progman, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
     }
-    // Always pass the real saved wallpaper path so Explorer never clears to black
-    if (!info.savedWallpaperPath.empty()) {
-        SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, const_cast<wchar_t*>(info.savedWallpaperPath.c_str()), SPIF_SENDCHANGE);
+    // Use existing source file or cached TranscodedWallpaper (missing source paths toggle black on Win10)
+    std::wstring restorePath = resolve_restorable_wallpaper(info.savedWallpaperPath);
+    if (!restorePath.empty()) {
+        SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, const_cast<wchar_t*>(restorePath.c_str()), SPIF_SENDCHANGE);
     }
 }
 

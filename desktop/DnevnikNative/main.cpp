@@ -17,7 +17,8 @@ enum : UINT {
     CMD_COLORS = 1005,
     CMD_CONNECT = 1006,
     CMD_AUTOSTART = 1007,
-    CMD_EXIT = 1008
+    CMD_EXIT = 1008,
+    CMD_CHECK_UPDATES = 1009
 };
 
 enum : UINT_PTR {
@@ -50,6 +51,8 @@ class AppController {
     NOTIFYICONDATAW nid_{};
     bool userHidWidget_ = false;
     bool modalActive_ = false;
+    bool startupUpdatePrompted_ = false;
+    std::optional<PcAvailableUpdate> availableUpdate_;
     std::atomic<bool> syncBusy_{ false };
     std::atomic<bool> pushAlive_{ true };
     SOCKET pushSock_ = INVALID_SOCKET;
@@ -624,8 +627,37 @@ class AppController {
         }
     }
 
+    void open_update_dialog(std::optional<PcAvailableUpdate> preloaded) {
+        if (modalActive_) return;
+        modalActive_ = true; mouseHook_.set_modal(true);
+        UpdateDialog dlg(d2d_, std::move(preloaded));
+        if (dlg.run_modal() && !dlg.downloadedExePath.empty()) {
+            std::wstring newExe = dlg.downloadedExePath;
+            cleanup_on_exit();
+            if (mutex_) { CloseHandle(mutex_); mutex_ = nullptr; }
+            std::string err;
+            if (PcUpdater::replace_self_and_relaunch(newExe, err)) {
+                modalActive_ = false;
+                if (widgetHwnd_) DestroyWindow(widgetHwnd_);
+                return;
+            }
+            mutex_ = CreateMutexW(nullptr, TRUE, L"Local\\DnevnikDesktopNativeMutex");
+            if (widgetHwnd_) {
+                nid_.hWnd = widgetHwnd_;
+                Shell_NotifyIconW(NIM_ADD, &nid_);
+            }
+            apply_mode(config_.Mode, false);
+            MessageBoxW(nullptr, to_wide(err).c_str(), L"Ошибка обновления", MB_OK | MB_ICONERROR);
+        }
+        modalActive_ = false; mouseHook_.set_modal(false);
+        restore_widget_if_hidden(widgetHwnd_, userHidWidget_ || config_.Mode == "Wallpaper");
+    }
+
     void show_tray_menu() {
         POINT pt{}; GetCursorPos(&pt);
+        std::wstring updLabel = availableUpdate_.has_value()
+            ? (L"Доступно обновление v" + to_wide(availableUpdate_->versionName) + L"...")
+            : L"Проверить обновления...";
         std::vector<DarkMenuItem> items = {
             { CMD_MODE_WIDGET, L"Режим: Обычный виджет", config_.Mode != "Wallpaper", false, false },
             { CMD_MODE_WALLPAPER, L"Режим: Интерактивный фон", config_.Mode == "Wallpaper", false, false },
@@ -634,6 +666,7 @@ class AppController {
             { CMD_SYNC_NOW, L"Синхронизировать сейчас", false, false, false },
             { CMD_COLORS, L"Настройка цветов...", false, false, false },
             { CMD_CONNECT, L"Код подключения...", false, false, false },
+            { CMD_CHECK_UPDATES, updLabel, false, false, false },
             { CMD_AUTOSTART, L"Автозапуск с Windows", is_autostart_enabled(), false, false },
             { 0, L"", false, false, true },
             { CMD_EXIT, L"Выход", false, false, false }
@@ -652,8 +685,12 @@ class AppController {
             case CMD_SYNC_NOW: trigger_sync(); break;
             case CMD_COLORS: open_color_dialog(); break;
             case CMD_CONNECT: open_connection_dialog(); break;
+            case CMD_CHECK_UPDATES: open_update_dialog(availableUpdate_); break;
             case CMD_AUTOSTART: set_autostart(!is_autostart_enabled()); break;
-            case CMD_EXIT: PostQuitMessage(0); break;
+            case CMD_EXIT:
+                if (widgetHwnd_) DestroyWindow(widgetHwnd_);
+                else PostQuitMessage(0);
+                break;
         }
     }
 
@@ -802,24 +839,56 @@ class AppController {
             case WM_APP_PHONE_PUSH:
                 trigger_sync();
                 return 0;
-            case WM_DESTROY:
-                pushAlive_.store(false);
-                if (pushSock_ != INVALID_SOCKET) { closesocket(pushSock_); pushSock_ = INVALID_SOCKET; }
-                if (HINTERNET h = longPollReq_.exchange(nullptr)) WinHttpCloseHandle(h);
-                mouseHook_.uninstall();
-                if (wallpaperHwnd_) {
-                    wallpaperRt_.Reset();
-                    detach_and_destroy_wallpaper(wallpaperHwnd_, wpAttach_);
+            case WM_APP_UPDATE_FOUND:
+                if (lp) {
+                    auto* upd = reinterpret_cast<PcAvailableUpdate*>(lp);
+                    availableUpdate_ = *upd;
+                    delete upd;
+                    if (!modalActive_ && !startupUpdatePrompted_) {
+                        startupUpdatePrompted_ = true;
+                        open_update_dialog(availableUpdate_);
+                    }
                 }
-                Shell_NotifyIconW(NIM_DELETE, &nid_);
+                return 0;
+            case WM_CLOSE:
+                DestroyWindow(hwnd);
+                return 0;
+            case WM_QUERYENDSESSION:
+                return TRUE;
+            case WM_ENDSESSION:
+                if (wp) cleanup_on_exit();
+                return 0;
+            case WM_DESTROY:
+                cleanup_on_exit();
                 PostQuitMessage(0);
                 return 0;
         }
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
 
+    void cleanup_on_exit() {
+        pushAlive_.store(false);
+        if (pushSock_ != INVALID_SOCKET) { closesocket(pushSock_); pushSock_ = INVALID_SOCKET; }
+        if (HINTERNET h = longPollReq_.exchange(nullptr)) WinHttpCloseHandle(h);
+        mouseHook_.uninstall();
+        if (wallpaperHwnd_) {
+            KillTimer(wallpaperHwnd_, TIMER_HOVER);
+            KillTimer(wallpaperHwnd_, TIMER_ANIM);
+            wallpaperRt_.Reset();
+            detach_and_destroy_wallpaper(wallpaperHwnd_, wpAttach_);
+            wpAttach_ = {};
+        }
+        if (nid_.hWnd) {
+            Shell_NotifyIconW(NIM_DELETE, &nid_);
+            nid_.hWnd = nullptr;
+        }
+    }
+
     LRESULT wallpaper_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         switch (msg) {
+            case WM_CLOSE:
+                if (widgetHwnd_) DestroyWindow(widgetHwnd_);
+                return 0;
             case WM_ERASEBKGND: return 1;
             case WM_PAINT: {
                 PAINTSTRUCT ps{}; BeginPaint(hwnd, &ps);
@@ -894,8 +963,16 @@ class AppController {
 public:
     int run(HINSTANCE hInst) {
         hInst_ = hInst;
-        mutex_ = CreateMutexW(nullptr, TRUE, L"Local\\DnevnikDesktopNativeMutex");
-        if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+        PcUpdater::cleanup_old_exe();
+        bool waitRestart = (std::wcsstr(GetCommandLineW(), L"--updated") != nullptr);
+        for (int attempt = 0; attempt < (waitRestart ? 50 : 1); ++attempt) {
+            mutex_ = CreateMutexW(nullptr, TRUE, L"Local\\DnevnikDesktopNativeMutex");
+            if (GetLastError() != ERROR_ALREADY_EXISTS) break;
+            if (mutex_) { CloseHandle(mutex_); mutex_ = nullptr; }
+            if (!waitRestart) return 0;
+            Sleep(100);
+        }
+        if (!mutex_) return 0;
 
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         WSADATA wsa{}; WSAStartup(MAKEWORD(2, 2), &wsa);
@@ -948,6 +1025,23 @@ public:
         longPollThread_ = std::thread([this]() { run_long_poll_loop(); });
         trigger_sync();
 
+        {
+            HWND notifyHwnd = widgetHwnd_;
+            std::thread([notifyHwnd]() {
+                for (int i = 0; i < 15; ++i) {
+                    if (!IsWindow(notifyHwnd)) return;
+                    Sleep(100);
+                }
+                auto res = PcUpdater::check_for_update();
+                if (res.update.has_value() && IsWindow(notifyHwnd)) {
+                    auto* upd = new PcAvailableUpdate(std::move(*res.update));
+                    if (!PostMessageW(notifyHwnd, WM_APP_UPDATE_FOUND, 0, reinterpret_cast<LPARAM>(upd))) {
+                        delete upd;
+                    }
+                }
+            }).detach();
+        }
+
         if (config_.Pin.empty()) open_connection_dialog();
 
         MSG msg{};
@@ -956,9 +1050,7 @@ public:
             DispatchMessageW(&msg);
         }
 
-        pushAlive_.store(false);
-        if (pushSock_ != INVALID_SOCKET) { closesocket(pushSock_); pushSock_ = INVALID_SOCKET; }
-        if (HINTERNET h = longPollReq_.exchange(nullptr)) WinHttpCloseHandle(h);
+        cleanup_on_exit();
         if (pushThread_.joinable()) pushThread_.join();
         if (longPollThread_.joinable()) longPollThread_.join();
 
