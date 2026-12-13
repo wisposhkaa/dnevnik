@@ -653,7 +653,10 @@ class AppController {
             case CMD_COLORS: open_color_dialog(); break;
             case CMD_CONNECT: open_connection_dialog(); break;
             case CMD_AUTOSTART: set_autostart(!is_autostart_enabled()); break;
-            case CMD_EXIT: PostQuitMessage(0); break;
+            case CMD_EXIT:
+                if (widgetHwnd_) DestroyWindow(widgetHwnd_);
+                else PostQuitMessage(0);
+                break;
         }
     }
 
@@ -802,24 +805,45 @@ class AppController {
             case WM_APP_PHONE_PUSH:
                 trigger_sync();
                 return 0;
+            case WM_CLOSE:
+                DestroyWindow(hwnd);
+                return 0;
+            case WM_QUERYENDSESSION:
+                return TRUE;
+            case WM_ENDSESSION:
+                if (wp) cleanup_on_exit();
+                return 0;
             case WM_DESTROY:
-                pushAlive_.store(false);
-                if (pushSock_ != INVALID_SOCKET) { closesocket(pushSock_); pushSock_ = INVALID_SOCKET; }
-                if (HINTERNET h = longPollReq_.exchange(nullptr)) WinHttpCloseHandle(h);
-                mouseHook_.uninstall();
-                if (wallpaperHwnd_) {
-                    wallpaperRt_.Reset();
-                    detach_and_destroy_wallpaper(wallpaperHwnd_, wpAttach_);
-                }
-                Shell_NotifyIconW(NIM_DELETE, &nid_);
+                cleanup_on_exit();
                 PostQuitMessage(0);
                 return 0;
         }
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
 
+    void cleanup_on_exit() {
+        pushAlive_.store(false);
+        if (pushSock_ != INVALID_SOCKET) { closesocket(pushSock_); pushSock_ = INVALID_SOCKET; }
+        if (HINTERNET h = longPollReq_.exchange(nullptr)) WinHttpCloseHandle(h);
+        mouseHook_.uninstall();
+        if (wallpaperHwnd_) {
+            KillTimer(wallpaperHwnd_, TIMER_HOVER);
+            KillTimer(wallpaperHwnd_, TIMER_ANIM);
+            wallpaperRt_.Reset();
+            detach_and_destroy_wallpaper(wallpaperHwnd_, wpAttach_);
+            wpAttach_ = {};
+        }
+        if (nid_.hWnd) {
+            Shell_NotifyIconW(NIM_DELETE, &nid_);
+            nid_.hWnd = nullptr;
+        }
+    }
+
     LRESULT wallpaper_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         switch (msg) {
+            case WM_CLOSE:
+                if (widgetHwnd_) DestroyWindow(widgetHwnd_);
+                return 0;
             case WM_ERASEBKGND: return 1;
             case WM_PAINT: {
                 PAINTSTRUCT ps{}; BeginPaint(hwnd, &ps);
@@ -956,9 +980,7 @@ public:
             DispatchMessageW(&msg);
         }
 
-        pushAlive_.store(false);
-        if (pushSock_ != INVALID_SOCKET) { closesocket(pushSock_); pushSock_ = INVALID_SOCKET; }
-        if (HINTERNET h = longPollReq_.exchange(nullptr)) WinHttpCloseHandle(h);
+        cleanup_on_exit();
         if (pushThread_.joinable()) pushThread_.join();
         if (longPollThread_.joinable()) longPollThread_.join();
 
