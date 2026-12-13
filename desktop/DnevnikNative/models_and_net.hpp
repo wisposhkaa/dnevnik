@@ -29,6 +29,9 @@
 
 namespace dnevnik {
 
+inline constexpr const char* PC_APP_VERSION = "1.9.5";
+inline constexpr const char* GITHUB_REPO = "wisposhkaa/dnevnik";
+
 inline std::wstring to_wide(const std::string& s) {
     if (s.empty()) return {};
     int len = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
@@ -1100,6 +1103,406 @@ public:
         }
         closesocket(s);
         sockOut = INVALID_SOCKET;
+    }
+};
+
+// -----------------------------------------------------------------------------
+// GitHub Releases Auto-Updater for PC (supports pc-v* pre-releases & v* releases)
+// -----------------------------------------------------------------------------
+struct PcAvailableUpdate {
+    std::string tagName;
+    std::string versionName;
+    std::string releaseNotes;
+    std::string exeDownloadUrl;
+    std::string htmlUrl;
+};
+
+struct PcUpdateCheckResult {
+    std::optional<PcAvailableUpdate> update;
+    std::string errorMessage;
+};
+
+class PcUpdater {
+    static bool iequals_ascii(const std::string& a, const std::string& b) {
+        if (a.size() != b.size()) return false;
+        for (size_t i = 0; i < a.size(); ++i) {
+            char ca = a[i], cb = b[i];
+            if (ca >= 'A' && ca <= 'Z') ca += 32;
+            if (cb >= 'A' && cb <= 'Z') cb += 32;
+            if (ca != cb) return false;
+        }
+        return true;
+    }
+
+    static bool starts_with_ci(const std::string& s, const char* prefix) {
+        size_t n = std::strlen(prefix);
+        if (s.size() < n) return false;
+        return iequals_ascii(s.substr(0, n), prefix);
+    }
+
+public:
+    static std::string normalize_version_tag(const std::string& raw) {
+        std::string v = trim_str(raw);
+        if (starts_with_ci(v, "pc-") || starts_with_ci(v, "pc_")) v = v.substr(3);
+        if (!v.empty() && (v[0] == 'v' || v[0] == 'V')) v = v.substr(1);
+        return v;
+    }
+
+    static std::vector<int> parse_version_parts(const std::string& raw) {
+        std::string v = normalize_version_tag(raw);
+        size_t dash = v.find('-');
+        if (dash != std::string::npos) v = v.substr(0, dash);
+        std::vector<int> parts;
+        std::stringstream ss(v);
+        std::string seg;
+        while (std::getline(ss, seg, '.')) {
+            int val = 0;
+            for (char c : seg) {
+                if (c >= '0' && c <= '9') val = val * 10 + (c - '0');
+            }
+            parts.push_back(val);
+        }
+        return parts;
+    }
+
+    static bool is_remote_newer(const std::string& remote, const std::string& local) {
+        auto r = parse_version_parts(remote);
+        auto l = parse_version_parts(local);
+        size_t n = std::max(r.size(), l.size());
+        for (size_t i = 0; i < n; ++i) {
+            int rv = (i < r.size()) ? r[i] : 0;
+            int lv = (i < l.size()) ? l[i] : 0;
+            if (rv > lv) return true;
+            if (rv < lv) return false;
+        }
+        return false;
+    }
+
+    static bool parse_https_url(const std::string& url, std::wstring& outHost, std::wstring& outPath, INTERNET_PORT& outPort, bool& outTls) {
+        std::string u = trim_str(url);
+        outTls = true;
+        outPort = INTERNET_DEFAULT_HTTPS_PORT;
+        size_t off = 0;
+        if (starts_with_ci(u, "https://")) {
+            off = 8;
+        } else if (starts_with_ci(u, "http://")) {
+            off = 7;
+            outTls = false;
+            outPort = INTERNET_DEFAULT_HTTP_PORT;
+        } else {
+            return false;
+        }
+        size_t slash = u.find('/', off);
+        std::string hostPort = (slash == std::string::npos) ? u.substr(off) : u.substr(off, slash - off);
+        std::string path = (slash == std::string::npos) ? "/" : u.substr(slash);
+        size_t colon = hostPort.find(':');
+        if (colon != std::string::npos) {
+            int p = std::atoi(hostPort.substr(colon + 1).c_str());
+            if (p > 0) outPort = (INTERNET_PORT)p;
+            hostPort = hostPort.substr(0, colon);
+        }
+        if (hostPort.empty()) return false;
+        outHost = to_wide(hostPort);
+        outPath = to_wide(path);
+        return true;
+    }
+
+    struct HttpRes { int status = 0; std::string body; };
+
+    static HttpRes winhttp_request(const std::string& url, const wchar_t* method, const wchar_t* acceptHdr, int timeoutMs = 10000) {
+        HttpRes out;
+        std::wstring host, path;
+        INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
+        bool tls = true;
+        if (!parse_https_url(url, host, path, port, tls)) return out;
+
+        std::wstring ua = L"dnevnik-pc/" + to_wide(PC_APP_VERSION);
+        HINTERNET ses = WinHttpOpen(ua.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0);
+        if (!ses) return out;
+        WinHttpSetTimeouts(ses, timeoutMs, timeoutMs, timeoutMs, timeoutMs);
+        HINTERNET con = WinHttpConnect(ses, host.c_str(), port, 0);
+        if (!con) { WinHttpCloseHandle(ses); return out; }
+
+        DWORD flags = tls ? WINHTTP_FLAG_SECURE : 0;
+        HINTERNET req = WinHttpOpenRequest(con, method, path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
+        if (!req) { WinHttpCloseHandle(con); WinHttpCloseHandle(ses); return out; }
+
+        DWORD redirPolicy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+        WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &redirPolicy, sizeof(redirPolicy));
+
+        std::wstring hdr = L"Accept: " + std::wstring(acceptHdr ? acceptHdr : L"*/*") + L"\r\n";
+        if (WinHttpSendRequest(req, hdr.c_str(), (DWORD)hdr.size(), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+            WinHttpReceiveResponse(req, nullptr)) {
+            DWORD status = 0, stSz = sizeof(status);
+            WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &stSz, nullptr);
+            out.status = (int)status;
+            if (std::wcscmp(method, L"HEAD") != 0) {
+                DWORD avail = 0;
+                while (WinHttpQueryDataAvailable(req, &avail) && avail > 0) {
+                    std::string chunk(avail, 0);
+                    DWORD read = 0;
+                    if (WinHttpReadData(req, chunk.data(), avail, &read) && read > 0) {
+                        out.body.append(chunk.data(), read);
+                        if (out.body.size() > 2 * 1024 * 1024) break;
+                    } else break;
+                }
+            }
+        }
+        WinHttpCloseHandle(req);
+        WinHttpCloseHandle(con);
+        WinHttpCloseHandle(ses);
+        return out;
+    }
+
+    static PcUpdateCheckResult parse_releases_json(const std::string& body, const std::string& localVersion) {
+        JsonValue arr = JsonParser(body).parse();
+        if (arr.type != JsonValue::Array) return { std::nullopt, "Некорректный ответ GitHub API" };
+
+        std::optional<PcAvailableUpdate> best;
+        for (const auto& rel : arr.arr) {
+            if (rel.type != JsonValue::Object) continue;
+            if (rel.get("draft").boolean(false)) continue;
+            std::string tag = trim_str(rel.get("tag_name").str());
+            if (tag.empty()) continue;
+            bool pre = rel.get("prerelease").boolean(false);
+            bool isPcTag = starts_with_ci(tag, "pc-") || starts_with_ci(tag, "pc_");
+            if (pre && !isPcTag) continue;
+
+            std::string ver = normalize_version_tag(tag);
+            if (!is_remote_newer(ver, localVersion)) continue;
+
+            std::string exeUrl;
+            const auto& assets = rel.get("assets");
+            if (assets.type == JsonValue::Array) {
+                for (const auto& asset : assets.arr) {
+                    std::string name = asset.get("name").str();
+                    if (iequals_ascii(name, "dnevnik-pc.exe")) {
+                        exeUrl = asset.get("browser_download_url").str();
+                        break;
+                    }
+                }
+            }
+            if (exeUrl.empty()) continue;
+
+            if (!best.has_value() || is_remote_newer(ver, best->versionName)) {
+                std::string notes = rel.get("body").str();
+                if (notes.size() > 700) {
+                    notes.resize(700);
+                    while (!notes.empty() && ((unsigned char)notes.back() & 0xC0) == 0x80) notes.pop_back();
+                    if (!notes.empty() && ((unsigned char)notes.back() & 0x80) != 0) notes.pop_back();
+                    notes += "...";
+                }
+                PcAvailableUpdate upd;
+                upd.tagName = tag;
+                upd.versionName = ver;
+                upd.releaseNotes = std::move(notes);
+                upd.exeDownloadUrl = std::move(exeUrl);
+                upd.htmlUrl = rel.get("html_url").str("https://github.com/" + std::string(GITHUB_REPO) + "/releases/tag/" + tag);
+                best = std::move(upd);
+            }
+        }
+        return { best, "" };
+    }
+
+    static std::vector<std::string> extract_release_tags_from_html(const std::string& html, const std::string& repo) {
+        std::string needle = "/" + repo + "/releases/tag/";
+        std::vector<std::string> tags;
+        size_t pos = 0;
+        while ((pos = html.find(needle, pos)) != std::string::npos) {
+            pos += needle.size();
+            size_t end = pos;
+            while (end < html.size()) {
+                char c = html[end];
+                if (c == '"' || c == '\'' || c == '?' || c == '#' || c == '<' || c == ' ' || c == '\r' || c == '\n') break;
+                ++end;
+            }
+            std::string tag = html.substr(pos, end - pos);
+            if (!tag.empty() && std::find(tags.begin(), tags.end(), tag) == tags.end()) {
+                tags.push_back(std::move(tag));
+            }
+        }
+        return tags;
+    }
+
+    static PcUpdateCheckResult check_for_update() {
+        std::string apiUrl = "https://api.github.com/repos/" + std::string(GITHUB_REPO) + "/releases?per_page=15";
+        HttpRes api = winhttp_request(apiUrl, L"GET", L"application/vnd.github+json", 8000);
+        if (api.status == 200 && !api.body.empty()) {
+            return parse_releases_json(api.body, PC_APP_VERSION);
+        }
+
+        // Web fallback bypasses api.github.com unauthenticated rate limits and sees pc-v* pre-releases too
+        std::string webUrl = "https://github.com/" + std::string(GITHUB_REPO) + "/releases";
+        HttpRes web = winhttp_request(webUrl, L"GET", L"text/html", 8000);
+        if (web.status == 200 && !web.body.empty()) {
+            auto tags = extract_release_tags_from_html(web.body, GITHUB_REPO);
+            std::vector<std::string> newer;
+            for (const auto& t : tags) {
+                if (is_remote_newer(normalize_version_tag(t), PC_APP_VERSION)) newer.push_back(t);
+            }
+            std::sort(newer.begin(), newer.end(), [](const std::string& a, const std::string& b) {
+                return is_remote_newer(normalize_version_tag(a), normalize_version_tag(b));
+            });
+            for (size_t i = 0; i < newer.size() && i < 4; ++i) {
+                const std::string& tag = newer[i];
+                std::string dl = "https://github.com/" + std::string(GITHUB_REPO) + "/releases/download/" + tag + "/dnevnik-pc.exe";
+                HttpRes head = winhttp_request(dl, L"HEAD", L"*/*", 8000);
+                if (head.status == 200) {
+                    PcAvailableUpdate upd;
+                    upd.tagName = tag;
+                    upd.versionName = normalize_version_tag(tag);
+                    upd.exeDownloadUrl = dl;
+                    upd.htmlUrl = "https://github.com/" + std::string(GITHUB_REPO) + "/releases/tag/" + tag;
+                    return { upd, "" };
+                }
+            }
+            return { std::nullopt, "" };
+        }
+
+        std::string err = api.status > 0 ? ("GitHub HTTP " + std::to_string(api.status)) : "Нет связи с GitHub";
+        return { std::nullopt, err };
+    }
+
+    static bool is_valid_pe_exe(const std::wstring& path) {
+        HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return false;
+        LARGE_INTEGER sz{};
+        bool ok = false;
+        if (GetFileSizeEx(h, &sz) && sz.QuadPart >= 200000) {
+            BYTE hdr[64]{};
+            DWORD rd = 0;
+            if (ReadFile(h, hdr, sizeof(hdr), &rd, nullptr) && rd == sizeof(hdr) && hdr[0] == 'M' && hdr[1] == 'Z') {
+                uint32_t peOff = 0;
+                std::memcpy(&peOff, hdr + 0x3C, 4);
+                if (peOff >= 64 && (LONGLONG)peOff + 4 <= sz.QuadPart) {
+                    LARGE_INTEGER move{}; move.QuadPart = peOff;
+                    BYTE pe[4]{};
+                    if (SetFilePointerEx(h, move, nullptr, FILE_BEGIN) && ReadFile(h, pe, 4, &rd, nullptr) && rd == 4) {
+                        ok = (pe[0] == 'P' && pe[1] == 'E' && pe[2] == 0 && pe[3] == 0);
+                    }
+                }
+            }
+        }
+        CloseHandle(h);
+        return ok;
+    }
+
+    static std::wstring self_exe_path() {
+        wchar_t buf[MAX_PATH]{};
+        DWORD len = GetModuleFileNameW(nullptr, buf, MAX_PATH);
+        return (len > 0 && len < MAX_PATH) ? std::wstring(buf, len) : std::wstring{};
+    }
+
+    static void cleanup_old_exe() {
+        std::wstring cur = self_exe_path();
+        if (!cur.empty()) DeleteFileW((cur + L".old").c_str());
+    }
+
+    template <typename ProgressFn>
+    static bool download_exe(const std::string& url, const std::wstring& outPath, ProgressFn onProgress, std::string& outErr) {
+        std::wstring host, path;
+        INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
+        bool tls = true;
+        if (!parse_https_url(url, host, path, port, tls)) { outErr = "Некорректная ссылка"; return false; }
+
+        HANDLE f = CreateFileW(outPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f == INVALID_HANDLE_VALUE) {
+            outErr = "Нет прав на запись в папку программы";
+            return false;
+        }
+
+        std::wstring ua = L"dnevnik-pc/" + to_wide(PC_APP_VERSION);
+        HINTERNET ses = WinHttpOpen(ua.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0);
+        if (!ses) { CloseHandle(f); DeleteFileW(outPath.c_str()); outErr = "Ошибка WinHTTP"; return false; }
+        WinHttpSetTimeouts(ses, 15000, 15000, 15000, 45000);
+        HINTERNET con = WinHttpConnect(ses, host.c_str(), port, 0);
+        if (!con) { WinHttpCloseHandle(ses); CloseHandle(f); DeleteFileW(outPath.c_str()); outErr = "Нет подключения"; return false; }
+
+        DWORD flags = tls ? WINHTTP_FLAG_SECURE : 0;
+        HINTERNET req = WinHttpOpenRequest(con, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
+        if (!req) { WinHttpCloseHandle(con); WinHttpCloseHandle(ses); CloseHandle(f); DeleteFileW(outPath.c_str()); outErr = "Ошибка запроса"; return false; }
+
+        DWORD redirPolicy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+        WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &redirPolicy, sizeof(redirPolicy));
+
+        bool success = false;
+        const wchar_t* hdr = L"Accept: application/octet-stream, */*\r\n";
+        if (WinHttpSendRequest(req, hdr, (DWORD)std::wcslen(hdr), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+            WinHttpReceiveResponse(req, nullptr)) {
+            DWORD status = 0, stSz = sizeof(status);
+            WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &stSz, nullptr);
+            if (status >= 200 && status < 300) {
+                wchar_t lenBuf[32]{};
+                DWORD lenSz = sizeof(lenBuf);
+                int64_t total = 0;
+                if (WinHttpQueryHeaders(req, WINHTTP_QUERY_CONTENT_LENGTH, nullptr, lenBuf, &lenSz, nullptr)) {
+                    total = _wtoi64(lenBuf);
+                }
+                int64_t copied = 0;
+                int lastPct = -1;
+                DWORD avail = 0;
+                std::vector<char> buf(32768);
+                bool writeOk = true;
+                while (WinHttpQueryDataAvailable(req, &avail) && avail > 0) {
+                    DWORD toRead = std::min<DWORD>(avail, (DWORD)buf.size());
+                    DWORD rd = 0;
+                    if (!WinHttpReadData(req, buf.data(), toRead, &rd) || rd == 0) break;
+                    DWORD wr = 0;
+                    if (!WriteFile(f, buf.data(), rd, &wr, nullptr) || wr != rd) { writeOk = false; break; }
+                    copied += rd;
+                    if (total > 0) {
+                        int pct = (int)std::clamp<int64_t>((copied * 100) / total, 0, 100);
+                        if (pct != lastPct) { lastPct = pct; onProgress(pct / 100.0f); }
+                    }
+                }
+                success = writeOk && copied > 0;
+                if (!writeOk) outErr = "Ошибка записи файла";
+            } else {
+                outErr = "HTTP " + std::to_string(status);
+            }
+        } else {
+            outErr = "Не удалось скачать файл";
+        }
+
+        WinHttpCloseHandle(req);
+        WinHttpCloseHandle(con);
+        WinHttpCloseHandle(ses);
+        CloseHandle(f);
+
+        if (success && !is_valid_pe_exe(outPath)) {
+            success = false;
+            outErr = "Скачанный файл повреждён";
+        }
+        if (!success) DeleteFileW(outPath.c_str());
+        return success;
+    }
+
+    static bool replace_self_and_relaunch(const std::wstring& newExePath, std::string& outErr) {
+        std::wstring cur = self_exe_path();
+        if (cur.empty()) { outErr = "Не найден путь приложения"; return false; }
+        std::wstring old = cur + L".old";
+        DeleteFileW(old.c_str());
+        if (!MoveFileExW(cur.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            outErr = "Не удалось заменить запущенный файл";
+            return false;
+        }
+        if (!MoveFileExW(newExePath.c_str(), cur.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            MoveFileExW(old.c_str(), cur.c_str(), MOVEFILE_REPLACE_EXISTING);
+            outErr = "Не удалось переместить обновление";
+            return false;
+        }
+        std::wstring cmd = L"\"" + cur + L"\" --updated";
+        STARTUPINFOW si{ sizeof(si) };
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(cur.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+            MoveFileExW(cur.c_str(), newExePath.c_str(), MOVEFILE_REPLACE_EXISTING);
+            MoveFileExW(old.c_str(), cur.c_str(), MOVEFILE_REPLACE_EXISTING);
+            outErr = "Не удалось перезапустить приложение";
+            return false;
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        return true;
     }
 };
 

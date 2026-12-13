@@ -16,6 +16,7 @@ constexpr UINT WM_APP_HOOK_WHEEL   = WM_APP + 12;
 constexpr UINT WM_APP_SYNC_DONE    = WM_APP + 13;
 constexpr UINT WM_APP_MUTATION_OK  = WM_APP + 14;
 constexpr UINT WM_APP_PHONE_PUSH   = WM_APP + 15;
+constexpr UINT WM_APP_UPDATE_FOUND = WM_APP + 16;
 
 inline void suppress_dwm_border(HWND hwnd) {
     // DWMWA_BORDER_COLOR = 34, DWMWA_COLOR_NONE = 0xFFFFFFFE
